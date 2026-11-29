@@ -98,3 +98,60 @@ export async function ouvrirFactureCommission(id: number, mois: string): Promise
   window.open(url, "_blank", "noopener,noreferrer");
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+/** Commissions dues par chaque laboratoire pour un mois (vue globale du Super Administrateur). */
+export interface LigneRecapitulatifCommission {
+  laboratoireId: number;
+  code?: string | null;
+  laboratoire?: string | null;
+  ville?: string | null;
+  statut?: string | null;
+  numero?: string | null;
+  factures: number;
+  base: number;
+  commission: number;
+  erreur?: string | null;
+}
+
+export interface RecapitulatifCommissions {
+  /** AAAA-MM */
+  mois: string;
+  dateEcheance: string;
+  laboratoires: number;
+  factures: number;
+  base: number;
+  commission: number;
+  lignes: LigneRecapitulatifCommission[];
+}
+
+export async function lireRecapitulatifCommissions(mois: string): Promise<RecapitulatifCommissions> {
+  const res = await apiClient.get<ApiResponse<RecapitulatifCommissions>>(
+    `/plateforme/commissions?mois=${encodeURIComponent(mois)}`,
+  );
+  return res.data;
+}
+
+export async function exporterRecapitulatifCommissions(mois: string, format: FormatExport): Promise<void> {
+  await apiClient.download(
+    `/plateforme/commissions/export?format=${format}&mois=${encodeURIComponent(mois)}`,
+    `commissions-${mois}.${EXTENSIONS_EXPORT[format]}`,
+  );
+}
+
+/** Indicateurs de la fiche laboratoire, à ce jour. */
+export interface IndicateursLaboratoire {
+  demandes: number;
+  demandesEnCours: number;
+  demandesMois: number;
+  employes: number;
+  chiffreAffaires: number;
+  chiffreAffairesMois: number;
+  encaisse: number;
+  commissionDue: number;
+  commissionAPercevoir: number;
+}
+
+export async function lireIndicateursLaboratoire(id: number): Promise<IndicateursLaboratoire> {
+  const res = await apiClient.get<ApiResponse<IndicateursLaboratoire>>(`/plateforme/laboratoires/${id}/finances/indicateurs`);
+  return res.data;
+}

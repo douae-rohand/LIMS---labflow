@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Building2, CirclePause, FlaskConical, Inbox, RefreshCw, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button, Skeleton } from "@/components/lab";
-import { obtenirTableauBord, type ActiviteLaboratoire } from "@/api/tableauBord";
+import { obtenirTableauBord, type ActiviteLaboratoire, type TableauBord } from "@/api/tableauBord";
 import { Indicateurs, useStatistiquesPlateforme } from "./Indicateurs";
 import { EnTetePage } from "./EnTetePage";
 import { EtatVide } from "./EtatVide";
@@ -22,35 +22,66 @@ const ETAT: Record<string, string> = {
   INDISPONIBLE: "Indisponible",
   NON_CONFIGURE: "Non configuré",
   DESACTIVE: "Désactivé",
+  VERIFICATION: "Vérification…",
 };
+
+/** Au-delà, le tableau reçu vient d'un cache en cours de recalcul : il est redemandé quelques secondes après. */
+const AGE_MAX_MS = 60_000;
+
+function aRecharger(donnees: TableauBord | undefined): number | false {
+  if (!donnees) return false;
+  const enVerification = donnees.services.some((service) => service.etat === "VERIFICATION");
+  const genere = donnees.genereLe ? Date.parse(donnees.genereLe) : Number.NaN;
+  const perime = Number.isFinite(genere) && Date.now() - genere > AGE_MAX_MS;
+  return enVerification || perime ? 5_000 : false;
+}
+
+function heure(iso?: string | null) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+}
 
 export function TableauDeBord() {
   const queryClient = useQueryClient();
   const statistiques = useStatistiquesPlateforme();
   const tableau = useQuery({
     queryKey: ["tableau-de-bord"],
-    queryFn: obtenirTableauBord,
+    queryFn: () => obtenirTableauBord(),
     staleTime: 30_000,
+    // Le serveur répond depuis son cache : un seul nouvel essai suffit.
+    retry: 1,
+    refetchInterval: (requete) => aRecharger(requete.state.data),
   });
+  const [actualisation, setActualisation] = useState(false);
 
-  const actualiser = () => {
-    void queryClient.invalidateQueries({ queryKey: ["tableau-de-bord"] });
+  const actualiser = async () => {
     void queryClient.invalidateQueries({ queryKey: ["statistiques-plateforme"] });
+    setActualisation(true);
+    try {
+      queryClient.setQueryData(["tableau-de-bord"], await obtenirTableauBord(true));
+    } catch {
+      void queryClient.invalidateQueries({ queryKey: ["tableau-de-bord"] });
+    } finally {
+      setActualisation(false);
+    }
   };
+  const misAJour = heure(tableau.data?.genereLe);
 
   return (
     <div className="px-4 py-6 sm:px-6 lg:px-8">
       <EnTetePage
         titre="Tableau de bord"
-        description="Vue d'ensemble de la plateforme : comptes, laboratoires et volumes. Aucune donnée de patient n'est affichée."
+        description={`Vue d'ensemble de la plateforme : comptes, laboratoires et volumes. Aucune donnée de patient n'est affichée.${misAJour ? ` Mis à jour à ${misAJour}.` : ""}`}
         action={
-          <Button variant="secondary" size="sm" icon={<RefreshCw className="size-4" aria-hidden="true" />} iconPosition="left" onClick={actualiser}>
+          <Button variant="secondary" size="sm" icon={<RefreshCw className="size-4" aria-hidden="true" />} iconPosition="left" onClick={() => void actualiser()} disabled={actualisation}>
             Actualiser
           </Button>
         }
       />
 
-      {tableau.isLoading || statistiques.isLoading ? (
+      {/* Les statistiques arrivent à part : elles ne retiennent plus l'affichage du tableau. */}
+      {tableau.isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-busy="true" aria-label="Chargement des indicateurs">
           {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-20 w-full" />)}
         </div>

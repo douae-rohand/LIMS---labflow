@@ -44,13 +44,13 @@ public interface JournalAuditRepository extends JpaRepository<JournalAudit, Long
     @Query(
             value = """
                     SELECT j FROM JournalAudit j
-                    JOIN FETCH j.utilisateur u
-                    JOIN u.role r
-                    WHERE (:acteur IS NULL OR LOWER(u.email) LIKE LOWER(CONCAT('%', :acteur, '%')) ESCAPE '\\'
+                    LEFT JOIN FETCH j.utilisateur u
+                    LEFT JOIN u.role r
+                    WHERE (:acteur IS NULL OR (:acteur = '@systeme' AND u.id IS NULL) OR LOWER(u.email) LIKE LOWER(CONCAT('%', :acteur, '%')) ESCAPE '\\'
                            OR LOWER(CONCAT(u.prenom, ' ', u.nom)) LIKE LOWER(CONCAT('%', :acteur, '%')) ESCAPE '\\')
                       AND (:role IS NULL OR r.code = :role)
                       AND (:action IS NULL OR j.action = :action)
-                      AND (:typeObjet IS NULL OR j.objet LIKE CONCAT(:typeObjet, '#%'))
+                      AND (:typeObjet IS NULL OR j.objet LIKE CONCAT(:typeObjet, '#%') OR j.objet LIKE CONCAT('%/', :typeObjet, '#%'))
                       AND (:laboratoireId IS NULL OR j.objet LIKE CONCAT(:nomSchema, '/%') OR j.laboratoire.id = :laboratoireId)
                       AND (:debut IS NULL OR j.dateAction >= :debut)
                       AND (:fin IS NULL OR j.dateAction < :fin)
@@ -58,13 +58,13 @@ public interface JournalAuditRepository extends JpaRepository<JournalAudit, Long
                     """,
             countQuery = """
                     SELECT COUNT(j) FROM JournalAudit j
-                    JOIN j.utilisateur u
-                    JOIN u.role r
-                    WHERE (:acteur IS NULL OR LOWER(u.email) LIKE LOWER(CONCAT('%', :acteur, '%')) ESCAPE '\\'
+                    LEFT JOIN j.utilisateur u
+                    LEFT JOIN u.role r
+                    WHERE (:acteur IS NULL OR (:acteur = '@systeme' AND u.id IS NULL) OR LOWER(u.email) LIKE LOWER(CONCAT('%', :acteur, '%')) ESCAPE '\\'
                            OR LOWER(CONCAT(u.prenom, ' ', u.nom)) LIKE LOWER(CONCAT('%', :acteur, '%')) ESCAPE '\\')
                       AND (:role IS NULL OR r.code = :role)
                       AND (:action IS NULL OR j.action = :action)
-                      AND (:typeObjet IS NULL OR j.objet LIKE CONCAT(:typeObjet, '#%'))
+                      AND (:typeObjet IS NULL OR j.objet LIKE CONCAT(:typeObjet, '#%') OR j.objet LIKE CONCAT('%/', :typeObjet, '#%'))
                       AND (:laboratoireId IS NULL OR j.objet LIKE CONCAT(:nomSchema, '/%') OR j.laboratoire.id = :laboratoireId)
                       AND (:debut IS NULL OR j.dateAction >= :debut)
                       AND (:fin IS NULL OR j.dateAction < :fin)

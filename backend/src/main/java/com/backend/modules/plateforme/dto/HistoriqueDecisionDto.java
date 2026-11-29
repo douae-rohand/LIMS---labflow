@@ -15,4 +15,6 @@ public class HistoriqueDecisionDto {
     private String evenement;
     private Instant date;
     private String detail;
+    /** Auteur de l'action (nom complet), absent pour une action du demandeur ou du système. */
+    private String auteur;
 }

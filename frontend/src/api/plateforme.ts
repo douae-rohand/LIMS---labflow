@@ -103,6 +103,7 @@ export interface HistoriqueDecision {
   evenement: string;
   date: string;
   detail?: string | null;
+  auteur?: string | null;
 }
 
 export interface SpringPage<T> {

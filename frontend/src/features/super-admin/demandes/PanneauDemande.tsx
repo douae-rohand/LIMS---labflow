@@ -245,13 +245,15 @@ export function PanneauDemande({
                   onRemplacer={(type, fichier) => documentMutation.mutate({ type, fichier })}
                 />
                 <section>
-                  <h3 className="font-extrabold text-ink-900">Historique et statut</h3>
+                  <h3 className="font-extrabold text-ink-900">Historique des échanges</h3>
                   <ol className="mt-2 flex flex-col gap-2">
-                    {(dossier.historique ?? []).map((evenement) => (
-                      <li key={`${evenement.evenement}-${evenement.date}`} className="rounded-2xl bg-surface-alt px-3 py-2">
+                    {(dossier.historique ?? []).map((evenement, index) => (
+                      <li key={`${evenement.evenement}-${evenement.date}-${index}`} className="relative rounded-2xl border-l-4 border-brand-900/30 bg-surface-alt px-3 py-2">
                         <p className="font-semibold text-ink-900">{evenement.evenement}</p>
-                        <p className="text-xs text-muted-foreground">{formaterDate(evenement.date)}</p>
-                        {evenement.detail && <p className="mt-1">{evenement.detail}</p>}
+                        <p className="text-xs text-muted-foreground">
+                          {formaterDate(evenement.date)}{evenement.auteur ? ` · ${evenement.auteur}` : ""}
+                        </p>
+                        {evenement.detail && <p className="mt-1 whitespace-pre-line">{evenement.detail}</p>}
                       </li>
                     ))}
                   </ol>

@@ -111,6 +111,150 @@ public class FactureCommissionService {
                 base, commission, lignes);
     }
 
+    // -------------------------------------------------------------------------
+    // Récapitulatif mensuel : ce que chaque laboratoire doit à la plateforme
+    // -------------------------------------------------------------------------
+
+    public record LigneRecapitulatif(Long laboratoireId, String code, String laboratoire, String ville, String statut,
+                                     String numero, int factures, BigDecimal base, BigDecimal commission,
+                                     String erreur) {
+    }
+
+    public record RecapitulatifCommissions(YearMonth mois, LocalDate dateEcheance, int laboratoires, int factures,
+                                           BigDecimal base, BigDecimal commission, List<LigneRecapitulatif> lignes) {
+    }
+
+    /** Une ligne par laboratoire disposant d'un schéma ; un laboratoire illisible est signalé sans bloquer les autres. */
+    public RecapitulatifCommissions recapitulatif(YearMonth mois) {
+        YearMonth periode = mois == null ? YearMonth.now(ZONE).minusMonths(1) : mois;
+        if (periode.isAfter(YearMonth.now(ZONE))) {
+            throw new BusinessRuleException("MOIS_FUTUR", "Choisissez un mois écoulé ou le mois en cours.");
+        }
+        List<LigneRecapitulatif> lignes = new ArrayList<>();
+        List<Laboratoire> laboratoires = laboratoireRepository.findAll().stream()
+                .filter(l -> l.getNomSchema() != null && l.getNomSchema().matches("lims_[a-z0-9_]+"))
+                .sorted(java.util.Comparator.comparing((Laboratoire l) -> texte(l.getRaisonSociale()).toLowerCase(Locale.ROOT)))
+                .toList();
+        for (Laboratoire labo : laboratoires) {
+            String statut = labo.getStatut() == null ? null : String.valueOf(labo.getStatut());
+            try {
+                FactureCommission f = calculer(labo.getId(), periode);
+                lignes.add(new LigneRecapitulatif(labo.getId(), labo.getCode(), labo.getRaisonSociale(), labo.getVille(),
+                        statut, f.numero(), f.factures(), f.base(), f.commission(), null));
+            } catch (BusinessRuleException ex) {
+                lignes.add(new LigneRecapitulatif(labo.getId(), labo.getCode(), labo.getRaisonSociale(), labo.getVille(),
+                        statut, null, 0, BigDecimal.ZERO, BigDecimal.ZERO, ex.getMessage()));
+            }
+        }
+        int factures = lignes.stream().mapToInt(LigneRecapitulatif::factures).sum();
+        BigDecimal base = lignes.stream().map(LigneRecapitulatif::base).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal commission = lignes.stream().map(LigneRecapitulatif::commission).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new RecapitulatifCommissions(periode, periode.plusMonths(1).atDay(1).plusDays(30),
+                (int) lignes.stream().filter(l -> l.factures() > 0).count(), factures, base, commission, lignes);
+    }
+
+    private static final List<String> COLONNES_RECAP = List.of(
+            "Laboratoire", "Code", "Ville", "N° facture de commission", "Factures émises", "Montant facturé (MAD)",
+            "Commission due (MAD)");
+
+    public FichierGenere exporterRecapitulatif(YearMonth mois, String format) {
+        RecapitulatifCommissions recap = recapitulatif(mois);
+        String base = "commissions-" + recap.mois().format(DateTimeFormatter.ofPattern("yyyy-MM"));
+        String choix = format == null ? "" : format.trim().toLowerCase(Locale.ROOT);
+        List<List<String>> lignes = new ArrayList<>();
+        for (LigneRecapitulatif l : recap.lignes()) {
+            lignes.add(List.of(texte(l.laboratoire()), texte(l.code()), texte(l.ville()),
+                    l.numero() == null ? "Illisible" : l.numero(), String.valueOf(l.factures()),
+                    l.base().setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                    l.commission().setScale(2, RoundingMode.HALF_UP).toPlainString()));
+        }
+        lignes.add(List.of("Total", "", "", "", String.valueOf(recap.factures()),
+                recap.base().setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                recap.commission().setScale(2, RoundingMode.HALF_UP).toPlainString()));
+        String titre = "Commissions à facturer — " + MOIS.format(recap.mois());
+        return switch (choix) {
+            case "csv" -> {
+                StringBuilder sb = new StringBuilder("﻿").append(titre).append("\r\n\r\n")
+                        .append(String.join(";", COLONNES_RECAP)).append("\r\n");
+                for (List<String> l : lignes) {
+                    sb.append(String.join(";", l.stream().map(v -> v.replace(";", ",")).toList())).append("\r\n");
+                }
+                yield new FichierGenere(base + ".csv", "text/csv; charset=UTF-8",
+                        sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            case "xlsx", "excel" -> new FichierGenere(base + ".xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excelRecap(titre, lignes));
+            case "pdf" -> new FichierGenere(base + ".pdf", "application/pdf", pdfRecap(titre, recap, lignes));
+            default -> throw new BusinessRuleException("FORMAT_EXPORT_INVALIDE",
+                    "Le format d'exportation doit être PDF, Excel ou CSV");
+        };
+    }
+
+    private static byte[] excelRecap(String titre, List<List<String>> lignes) {
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook classeur = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream sortie = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet feuille = classeur.createSheet("Commissions");
+            feuille.createRow(0).createCell(0).setCellValue(titre);
+            org.apache.poi.ss.usermodel.Row entete = feuille.createRow(2);
+            for (int i = 0; i < COLONNES_RECAP.size(); i++) {
+                entete.createCell(i).setCellValue(COLONNES_RECAP.get(i));
+            }
+            int index = 3;
+            for (List<String> l : lignes) {
+                org.apache.poi.ss.usermodel.Row ligne = feuille.createRow(index++);
+                for (int i = 0; i < l.size(); i++) {
+                    if (i >= 4 && !l.get(i).isEmpty()) {
+                        ligne.createCell(i).setCellValue(Double.parseDouble(l.get(i)));
+                    } else {
+                        ligne.createCell(i).setCellValue(l.get(i));
+                    }
+                }
+            }
+            for (int i = 0; i < COLONNES_RECAP.size(); i++) {
+                feuille.autoSizeColumn(i);
+            }
+            classeur.write(sortie);
+            return sortie.toByteArray();
+        } catch (IOException ex) {
+            throw new BusinessRuleException("EXPORT_EXCEL_ECHOUE", "La création du fichier Excel a échoué");
+        }
+    }
+
+    private static byte[] pdfRecap(String titre, RecapitulatifCommissions recap, List<List<String>> lignes) {
+        try (ByteArrayOutputStream sortie = new ByteArrayOutputStream()) {
+            Document document = new Document(PageSize.A4.rotate(), 36, 36, 36, 36);
+            PdfWriter.getInstance(document, sortie);
+            document.open();
+            Font police = FontFactory.getFont(FontFactory.HELVETICA, 9, Color.BLACK);
+            Font gras = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.BLACK);
+            document.add(new Paragraph(titre, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15, MARQUE)));
+            document.add(new Paragraph("Échéance des factures de commission : " + JOUR.format(recap.dateEcheance())
+                    + " · factures annulées par avoir exclues", FontFactory.getFont(FontFactory.HELVETICA, 8, GRIS)));
+            document.add(Chunk.NEWLINE);
+            PdfPTable table = new PdfPTable(new float[]{2.2f, 0.8f, 1f, 1.6f, 0.8f, 1.2f, 1.2f});
+            table.setWidthPercentage(100);
+            table.setHeaderRows(1);
+            for (String colonne : COLONNES_RECAP) {
+                PdfPCell c = new PdfPCell(new Phrase(colonne, gras));
+                c.setBackgroundColor(FOND);
+                c.setPadding(5);
+                table.addCell(c);
+            }
+            for (int n = 0; n < lignes.size(); n++) {
+                List<String> l = lignes.get(n);
+                boolean total = n == lignes.size() - 1;
+                for (int i = 0; i < l.size(); i++) {
+                    cellule(table, l.get(i), total ? gras : police, i >= 4 ? Element.ALIGN_RIGHT : Element.ALIGN_LEFT);
+                }
+            }
+            document.add(table);
+            document.close();
+            return sortie.toByteArray();
+        } catch (IOException | DocumentException ex) {
+            throw new BusinessRuleException("EXPORT_PDF_ECHOUE", "La création du fichier PDF a échoué");
+        }
+    }
+
     public FichierGenere pdf(Long laboratoireId, YearMonth mois) {
         FactureCommission f = calculer(laboratoireId, mois);
         Laboratoire labo = laboratoire(laboratoireId);

@@ -9,8 +9,9 @@ export function formaterDate(valeur?: string | null): string {
 
 export function messageErreur(erreur: unknown, defaut: string): string {
   if (erreur instanceof ApiError) {
-    return erreur.message.replace(/^\[[A-Z0-9_]+\]\s*/, "");
+    return erreur.message.replace(/^\[[A-Z0-9_]+\]\s*/, "") || defaut;
   }
+  if (erreur instanceof Error && erreur.message && erreur.message !== "Network Error") return erreur.message;
   return defaut;
 }
 
