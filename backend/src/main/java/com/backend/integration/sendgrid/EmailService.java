@@ -10,8 +10,9 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Façade métier d'envoi d'e-mails : API SendGrid v3, avec repli sur SMTP ({@link SmtpMailClient}).
- * Tous les envois passent par {@link #envoyerHtml(List, String, String)}.
+ * Façade métier d'envoi d'e-mails : SMTP ({@link SmtpMailClient}, variables MAIL_*) en canal principal.
+ * L'API SendGrid v3 est conservée : elle sert de repli si elle est configurée, ou de canal unique
+ * quand le SMTP n'est pas configuré. Tous les envois passent par {@link #envoyerHtml(List, String, String)}.
  */
 @Slf4j
 @Service
@@ -23,12 +24,26 @@ public class EmailService {
     private final ParametrePlateformeService parametrePlateformeService;
 
     /**
-     * Point d'envoi unique : SendGrid d'abord, puis le SMTP de secours si SendGrid n'a pas
-     * accepté le message (désactivé, non configuré, refus ou panne réseau).
+     * Point d'envoi unique : le SMTP s'il est configuré (MAIL_MAILER=smtp), avec SendGrid en repli
+     * seulement s'il est activé ; sinon SendGrid seul.
      */
     public ResultatEnvoiEmail envoyerHtml(List<String> destinataires, String sujet, String corpsHtml) {
         String texte = EmailTemplates.texteBrut(corpsHtml);
         String expediteur = parametrePlateformeService.nomExpediteur();
+        if (smtpMailClient.actif()) {
+            ResultatEnvoiEmail smtp = smtpMailClient.envoyer(
+                    sendGridMailClient.normaliserDestinataires(destinataires), sujet, corpsHtml, texte, expediteur);
+            if (smtp.accepte()) {
+                return smtp;
+            }
+            ResultatEnvoiEmail repli = sendGridMailClient.envoyer(destinataires, sujet, corpsHtml, texte, expediteur);
+            if (repli.accepte()) {
+                log.warn("SMTP n'a pas envoyé l'e-mail [{}] ({}) : envoyé par SendGrid", sujet, smtp.code());
+                return repli;
+            }
+            log.error("E-mail [{}] non envoyé par SMTP ({})", sujet, smtp.code());
+            return smtp;
+        }
         ResultatEnvoiEmail sendGrid = sendGridMailClient.envoyer(destinataires, sujet, corpsHtml, texte, expediteur);
         if (sendGrid.accepte() || "ENVOI_IGNORE".equals(sendGrid.code()) || !smtpMailClient.actif()) {
             return sendGrid;
@@ -124,6 +139,35 @@ public class EmailService {
         String html = EmailTemplates.invitationEmploye(
                 nomComplet, nomLaboratoire, lienActivation, ttlHeures);
         return envoyerHtml(email, sujet, html);
+    }
+
+    @Async
+    public void envoyerInvitationAdministrateurAsync(String email, String nomComplet, String nomLaboratoire,
+                                                     String lienActivation, int ttlHeures) {
+        journaliserEchec("invitation administrateur",
+                envoyerInvitationAdministrateur(email, nomComplet, nomLaboratoire, lienActivation, ttlHeures));
+    }
+
+    @Async
+    public void envoyerInvitationClientAsync(String email, String nomComplet, String nomLaboratoire,
+                                             String lienActivation, int ttlHeures) {
+        journaliserEchec("invitation client",
+                envoyerInvitationClient(email, nomComplet, nomLaboratoire, lienActivation, ttlHeures));
+    }
+
+    @Async
+    public void envoyerInvitationEmployeAsync(String email, String nomComplet, String nomLaboratoire,
+                                              String lienActivation, int ttlHeures) {
+        journaliserEchec("invitation employé",
+                envoyerInvitationEmploye(email, nomComplet, nomLaboratoire, lienActivation, ttlHeures));
+    }
+
+    private static void journaliserEchec(String type, ResultatEnvoiEmail resultat) {
+        if (resultat != null && !resultat.accepte()) {
+            // Jamais l'adresse, le lien ni le corps dans les logs
+            log.warn("Envoi e-mail {} non accepté [code={}, temporaire={}]",
+                    type, resultat.code(), resultat.temporaire());
+        }
     }
 
     @Async

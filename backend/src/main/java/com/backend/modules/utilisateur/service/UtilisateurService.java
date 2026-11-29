@@ -405,7 +405,7 @@ public class UtilisateurService {
                     new org.springframework.transaction.support.TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            activationCompteService.envoyerInvitationEmploye(userFinal, lienActivation);
+                            activationCompteService.envoyerInvitationEnArrierePlan(userFinal, lienActivation, false);
                         }
                     }
             );
@@ -645,11 +645,7 @@ public class UtilisateurService {
                 new org.springframework.transaction.support.TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        if (estAdmin) {
-                            activationCompteService.envoyerInvitation(userFinal, lienActivation);
-                        } else {
-                            activationCompteService.envoyerInvitationEmploye(userFinal, lienActivation);
-                        }
+                        activationCompteService.envoyerInvitationEnArrierePlan(userFinal, lienActivation, estAdmin);
                     }
                 }
         );
@@ -774,11 +770,18 @@ public class UtilisateurService {
         }
 
         if (fluxInvitation) {
-            if (estPersonnelLaboratoire(request.getRole())) {
-                activationCompteService.creerEtEnvoyerEmploye(utilisateur);
-            } else {
-                activationCompteService.creerEtEnvoyer(utilisateur);
-            }
+            final Utilisateur invite = utilisateur;
+            final String lien = activationCompteService.creerJeton(invite);
+            final boolean modeleAdministrateur = !estPersonnelLaboratoire(request.getRole());
+            // E-mail après le commit et en arrière-plan : la création ne dépend pas du serveur d'e-mails.
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            activationCompteService.envoyerInvitationEnArrierePlan(invite, lien, modeleAdministrateur);
+                        }
+                    }
+            );
             log.info("Invitation envoyée : id={}, role={}", utilisateur.getId(), request.getRole());
         } else {
             log.info("Utilisateur créé (direct) : id={}, role={}", utilisateur.getId(), request.getRole());

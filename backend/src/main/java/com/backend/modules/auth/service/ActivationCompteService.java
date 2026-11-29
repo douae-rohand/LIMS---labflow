@@ -69,39 +69,51 @@ public class ActivationCompteService {
     }
 
     public ResultatEnvoiEmail envoyerInvitation(Utilisateur utilisateur, String lienActivation) {
-        String nomComplet = StringUtils.hasText(utilisateur.getPrenom())
-                ? utilisateur.getPrenom() + " " + utilisateur.getNom()
-                : utilisateur.getNom();
-        String nomLaboratoire = utilisateur.getLaboratoire() != null
-                && StringUtils.hasText(utilisateur.getLaboratoire().getRaisonSociale())
-                ? utilisateur.getLaboratoire().getRaisonSociale()
-                : "votre laboratoire";
         return emailService.envoyerInvitationAdministrateur(
-                utilisateur.getEmail(), nomComplet, nomLaboratoire, lienActivation, dureeHeures);
+                utilisateur.getEmail(), nomComplet(utilisateur), nomLaboratoire(utilisateur),
+                lienActivation, dureeHeures);
     }
 
     public ResultatEnvoiEmail envoyerInvitationEmploye(Utilisateur utilisateur, String lienActivation) {
-        String nomComplet = StringUtils.hasText(utilisateur.getPrenom())
+        return emailService.envoyerInvitationEmploye(
+                utilisateur.getEmail(), nomComplet(utilisateur), nomLaboratoire(utilisateur),
+                lienActivation, dureeHeures);
+    }
+
+    /**
+     * Invitation envoyée en arrière-plan : la requête n'attend pas le serveur d'e-mails
+     * (SendGrid puis SMTP peuvent dépasser le délai de réponse de l'interface).
+     * Les noms sont lus ici, dans la transaction appelante, avant de quitter le thread.
+     */
+    public void envoyerInvitationEnArrierePlan(Utilisateur utilisateur, String lienActivation,
+                                               boolean administrateur) {
+        String email = utilisateur.getEmail();
+        String nom = nomComplet(utilisateur);
+        String laboratoire = nomLaboratoire(utilisateur);
+        if (administrateur) {
+            emailService.envoyerInvitationAdministrateurAsync(email, nom, laboratoire, lienActivation, dureeHeures);
+        } else {
+            emailService.envoyerInvitationEmployeAsync(email, nom, laboratoire, lienActivation, dureeHeures);
+        }
+    }
+
+    private static String nomComplet(Utilisateur utilisateur) {
+        return StringUtils.hasText(utilisateur.getPrenom())
                 ? utilisateur.getPrenom() + " " + utilisateur.getNom()
                 : utilisateur.getNom();
-        String nomLaboratoire = utilisateur.getLaboratoire() != null
+    }
+
+    private static String nomLaboratoire(Utilisateur utilisateur) {
+        return utilisateur.getLaboratoire() != null
                 && StringUtils.hasText(utilisateur.getLaboratoire().getRaisonSociale())
                 ? utilisateur.getLaboratoire().getRaisonSociale()
                 : "votre laboratoire";
-        return emailService.envoyerInvitationEmploye(
-                utilisateur.getEmail(), nomComplet, nomLaboratoire, lienActivation, dureeHeures);
     }
 
     @Transactional
     public ResultatEnvoiEmail creerEtEnvoyer(Utilisateur utilisateur) {
         String lien = creerJeton(utilisateur);
         return envoyerInvitation(utilisateur, lien);
-    }
-
-    @Transactional
-    public ResultatEnvoiEmail creerEtEnvoyerEmploye(Utilisateur utilisateur) {
-        String lien = creerJeton(utilisateur);
-        return envoyerInvitationEmploye(utilisateur, lien);
     }
 
     @Transactional(readOnly = true)
