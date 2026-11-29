@@ -46,7 +46,7 @@ class PlateformeServiceLandingTest {
                 Role.builder().id(1L).code("CLIENT").libelle("Client").build(),
                 Role.builder().id(2L).code("TECHNICIEN").libelle("Technicien").build()
         ));
-        when(laboratoireRepository.findByStatutOrderByRaisonSocialeAsc("ACTIF")).thenReturn(List.of(
+        when(laboratoireRepository.listerPubliables("ACTIF")).thenReturn(List.of(
                 Laboratoire.builder()
                         .id(1L)
                         .code("lab_a")
@@ -76,7 +76,7 @@ class PlateformeServiceLandingTest {
     @Test
     void obtenirLandingPublicSansDonneesRetourneDesListesVides() {
         when(roleRepository.findAllByOrderByIdAsc()).thenReturn(List.of());
-        when(laboratoireRepository.findByStatutOrderByRaisonSocialeAsc("ACTIF")).thenReturn(List.of());
+        when(laboratoireRepository.listerPubliables("ACTIF")).thenReturn(List.of());
 
         LandingPublicDto dto = plateformeService.obtenirLandingPublic();
 

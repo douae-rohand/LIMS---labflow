@@ -67,6 +67,9 @@ class DemandeServiceTest {
     @Mock
     private UtilisateurRepository utilisateurRepository;
 
+    @Mock
+    private com.backend.modules.notification.service.NotificationsLaboratoire notificationsLaboratoire;
+
     @InjectMocks
     private DemandeService demandeService;
 
@@ -92,7 +95,7 @@ class DemandeServiceTest {
         authentifier(7L, RoleUtilisateur.RESPONSABLE);
         TenantContext.setCurrentTenant("lims_labo_a");
         Demande demande = demandeSoumise(8L);
-        when(demandeRepository.findById(8L)).thenReturn(Optional.of(demande));
+        when(demandeRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(demande));
         when(demandeRepository.save(any(Demande.class))).thenAnswer(invocation -> invocation.getArgument(0));
         preparerDetailVide(8L);
         when(tenantExecutor.inCentral(any())).thenAnswer(invocation -> {
@@ -118,7 +121,7 @@ class DemandeServiceTest {
         authentifier(7L, RoleUtilisateur.RESPONSABLE);
         TenantContext.setCurrentTenant("lims_labo_a");
         Demande demande = demandeSoumise(9L);
-        when(demandeRepository.findById(9L)).thenReturn(Optional.of(demande));
+        when(demandeRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(demande));
         when(demandeRepository.save(any(Demande.class))).thenAnswer(invocation -> invocation.getArgument(0));
         preparerDetailVide(9L);
         when(tenantExecutor.inCentral(any())).thenAnswer(invocation -> {
@@ -139,7 +142,7 @@ class DemandeServiceTest {
     void refuseUnMotifVideOuTropCourt() {
         authentifier(7L, RoleUtilisateur.RESPONSABLE);
         Demande demande = demandeSoumise(9L);
-        when(demandeRepository.findById(9L)).thenReturn(Optional.of(demande));
+        when(demandeRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(demande));
 
         assertThrows(BusinessRuleException.class, () -> demandeService.refuser(9L, "   "));
         assertThrows(BusinessRuleException.class, () -> demandeService.refuser(9L, "non"));
@@ -151,7 +154,7 @@ class DemandeServiceTest {
         authentifier(7L, RoleUtilisateur.RESPONSABLE);
         Demande demande = demandeSoumise(4L);
         demande.setStatut(StatutDemande.ACCEPTEE.name());
-        when(demandeRepository.findById(4L)).thenReturn(Optional.of(demande));
+        when(demandeRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(demande));
 
         assertThrows(BusinessRuleException.class, () -> demandeService.accepter(4L));
         assertThrows(BusinessRuleException.class, () -> demandeService.refuser(4L, "Motif suffisamment long"));
