@@ -1,11 +1,19 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { Badge, Button } from "@/components/lab";
 import { Container } from "@/components/layout/Container";
 import { LIBELLE_STATUT_DEMANDE, STATUTS_DEMANDE, type StatutDemande } from "@/api/demandes";
-import { lireSuiviDemande, listerDemandesSuivi } from "@/api/accueil";
-import { libelleNonDemarree } from "@/lib/statutAnalyse";
+import {
+  lireSuiviDemande,
+  listerDemandesSuivi,
+  ouvrirRapportARemettre,
+  remettreRapport,
+  type RapportSuivi,
+  type SuiviDemande,
+} from "@/api/accueil";
+import { libelleAnalyse, libelleNonDemarree } from "@/lib/statuts";
 import { Panneau } from "@/features/super-admin/Fenetres";
 import {
   Actualisation,
@@ -14,6 +22,7 @@ import {
   EtatChargement,
   FiltreSelect,
   formaterDate,
+  messageErreur,
   Recherche,
 } from "@/features/responsable/commun";
 import { formaterMontant } from "./commun";
@@ -30,11 +39,6 @@ const VARIANTE_STATUT: Record<StatutDemande, "lime" | "mint" | "soft" | "dark" |
   REFUSEE: "dark",
 };
 
-const LIBELLE_ANALYSE: Record<string, string> = {
-  EN_COURS: "En cours",
-  TERMINE: "Résultat saisi",
-  NON_REALISABLE: "Non réalisable",
-};
 
 function BadgeStatut({ statut }: { statut: StatutDemande }) {
   return <Badge size="sm" variant={VARIANTE_STATUT[statut] ?? "outline"}>{LIBELLE_STATUT_DEMANDE[statut] ?? statut}</Badge>;
@@ -155,9 +159,13 @@ function PanneauSuivi({ demandeId, onFermer }: { demandeId: number | null; onFer
               detail={`${d.echantillons.length} reçu(s) au total`} />
             <Tuile titre="Facture" valeur={s.facture ? (s.facture.reste === 0 ? "Réglée" : `Reste ${formaterMontant(s.facture.reste)}`) : "Pas encore émise"}
               detail={s.facture ? `${s.facture.numero} · ${formaterMontant(s.facture.montant)}` : "Émise à l'acceptation"} />
-            <Tuile titre="Rapport" valeur={s.rapport ? (s.rapport.diffuse ? "Disponible pour le client" : "En préparation") : "Pas encore produit"}
-              detail={s.rapport ? `${s.rapport.numero}${s.rapport.dateSignature ? ` · signé le ${formaterDate(s.rapport.dateSignature)}` : ""}` : "Après validation des résultats"} />
+            <Tuile titre="Rapport" valeur={etatRapport(s.rapport)}
+              detail={s.rapport ? `${s.rapport.numero}${(s.rapport.version ?? 1) > 1 ? ` (version ${s.rapport.version})` : ""}${s.rapport.dateSignature ? ` · signé le ${formaterDate(s.rapport.dateSignature)}` : ""}` : "Après validation des résultats"} />
           </div>
+
+          {s.rapport?.patientSansCompte && s.rapport.statut === "ENVOYE" && (
+            <RemiseRapport demandeId={d.id} rapport={s.rapport} facture={s.facture} />
+          )}
 
           <section>
             <h3 className="mb-2 font-bold text-ink-900">Analyses</h3>
@@ -168,7 +176,7 @@ function PanneauSuivi({ demandeId, onFermer }: { demandeId: number | null; onFer
                   <Badge size="sm" variant={a.statut === "TERMINE" ? "mint" : "outline"}>
                     {!a.statut || a.statut === "ATTENTE_ECHANTILLON"
                       ? libelleNonDemarree(a.etatEchantillon, a.affectee === true)
-                      : (LIBELLE_ANALYSE[a.statut] ?? a.statut)}
+                      : libelleAnalyse(a.statut)}
                   </Badge>
                 </li>
               ))}
@@ -222,5 +230,76 @@ function Tuile({ titre, valeur, detail }: { titre: string; valeur: string; detai
       <p className="font-bold text-ink-900">{valeur}</p>
       <p className="text-xs text-muted-foreground">{detail}</p>
     </div>
+  );
+}
+
+function etatRapport(rapport: RapportSuivi | null): string {
+  if (!rapport) return "Pas encore produit";
+  if (rapport.statut === "ARCHIVE") return "En correction";
+  if (!rapport.diffuse) return "En préparation";
+  if (!rapport.patientSansCompte) return "Disponible pour le client";
+  return rapport.dateRemise ? "Remis au patient" : "À remettre au patient";
+}
+
+/**
+ * Remise du rapport au patient sans compte : impression puis enregistrement de la remise.
+ * Le serveur refuse tant que la facture n'est pas réglée.
+ */
+function RemiseRapport({ demandeId, rapport, facture }: {
+  demandeId: number;
+  rapport: RapportSuivi;
+  facture: SuiviDemande["facture"];
+}) {
+  const queryClient = useQueryClient();
+  const [remisA, setRemisA] = useState("");
+  const reste = facture?.reste ?? 0;
+  const remise = useMutation({
+    mutationFn: () => remettreRapport(demandeId, remisA),
+    onSuccess: (suivi) => {
+      toast.success("Remise du rapport enregistrée.");
+      queryClient.setQueryData(["accueil-suivi", demandeId], suivi);
+    },
+    onError: (erreur) => toast.error(messageErreur(erreur, "La remise n'a pas pu être enregistrée.")),
+  });
+
+  if (rapport.dateRemise) {
+    return (
+      <p className="rounded-2xl bg-surface-alt px-4 py-3 text-ink-900">
+        Rapport remis le {formaterDate(rapport.dateRemise, true)}{rapport.remisA ? ` à ${rapport.remisA}` : ""}.
+        {" "}
+        <button type="button" className="font-semibold text-brand-900 underline-offset-2 hover:underline"
+          onClick={() => void ouvrirRapportARemettre(demandeId).catch((e: unknown) =>
+            toast.error(messageErreur(e, "Le PDF n'a pas pu être ouvert.")))}>
+          Réimprimer
+        </button>
+      </p>
+    );
+  }
+  if (reste > 0) {
+    return (
+      <p className="rounded-2xl bg-amber-50 px-4 py-3 text-amber-900">
+        Rapport prêt, à remettre une fois la facture réglée (reste {formaterMontant(reste)}).
+      </p>
+    );
+  }
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-brand-900/10 px-4 py-3">
+      <h3 className="font-bold text-ink-900">Remise du rapport au patient</h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-xs text-muted-foreground">
+          Remis à (laisser vide si c'est le patient)
+          <input value={remisA} maxLength={150} onChange={(e) => setRemisA(e.target.value)}
+            className="rounded-xl border border-brand-900/15 bg-card px-3 py-2 text-sm text-ink-900" />
+        </label>
+        <Button size="sm" variant="secondary"
+          onClick={() => void ouvrirRapportARemettre(demandeId).catch((e: unknown) =>
+            toast.error(messageErreur(e, "Le PDF n'a pas pu être ouvert.")))}>
+          Imprimer le rapport
+        </Button>
+        <Button size="sm" loading={remise.isPending} onClick={() => remise.mutate()}>
+          Marquer comme remis
+        </Button>
+      </div>
+    </section>
   );
 }

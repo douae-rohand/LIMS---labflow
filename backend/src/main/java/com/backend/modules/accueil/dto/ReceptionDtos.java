@@ -31,7 +31,9 @@ public final class ReceptionDtos {
             int enAttente,
             int recues,
             int nonConformes,
-            EtatReception etat) {
+            EtatReception etat,
+            /** Réception du plus ancien échantillon non conforme encore à remplacer (nouveau prélèvement attendu). */
+            Instant nouveauPrelevementDepuis) {
     }
 
     public record ExigenceDto(String nature, String etatConservation, BigDecimal quantiteMinimale, String unite) {

@@ -39,7 +39,10 @@ public class SuiviAccueilService {
             Map.entry("CREATION_DEMANDE", "Demande soumise"),
             Map.entry("ACCEPTATION_DEMANDE", "Demande acceptée"),
             Map.entry("REFUS_DEMANDE", "Demande refusée"),
-            Map.entry("REFUS_AUTOMATIQUE_DEMANDE", "Refusée automatiquement (48 h sans échantillon)"),
+            Map.entry("REFUS_AUTOMATIQUE_DEMANDE", "Annulée automatiquement (48 h sans échantillon)"),
+            Map.entry("REVISION_RAPPORT", "Rapport en correction"),
+            Map.entry("ANNULATION_AUTOMATIQUE_DEMANDE", "Annulée automatiquement (48 h sans échantillon)"),
+            Map.entry("DEMANDE_ANNULEE_NON_REALISABLE", "Annulée : aucune analyse réalisable"),
             Map.entry("ANNULATION_DEMANDE", "Demande annulée par le client"),
             Map.entry("CHANGEMENT_STATUT_DEMANDE", "Changement de statut"));
 
@@ -60,7 +63,12 @@ public class SuiviAccueilService {
                                    String statut) {
     }
 
-    public record RapportResumeDto(String numero, String statut, Instant dateSignature, boolean diffuse) {
+    /**
+     * Dernière version du rapport. {@code aRemettre} : patient sans compte, rapport libéré, pas encore
+     * remis (le bouton de remise reste soumis au règlement de la facture).
+     */
+    public record RapportResumeDto(String numero, Integer version, String statut, Instant dateSignature, boolean diffuse,
+                                   Instant dateEnvoi, Instant dateRemise, String remisA, boolean patientSansCompte) {
         public static boolean estDiffuse(String statut) {
             return "ENVOYE".equals(statut) || "ARCHIVE".equals(statut);
         }
@@ -86,7 +94,9 @@ public class SuiviAccueilService {
                 .map(this::resumeFacture).orElse(null);
         RapportResumeDto rapport = rapportRepository.findByDemande_IdInOrderByIdDesc(List.of(demandeId)).stream()
                 .findFirst()
-                .map(r -> new RapportResumeDto(r.getNumero(), r.getStatut(), r.getDateSignature(), RapportResumeDto.estDiffuse(r.getStatut())))
+                .map(r -> new RapportResumeDto(r.getNumero(), r.getVersion() == null ? 1 : r.getVersion().intValue(),
+                        r.getStatut(), r.getDateSignature(), RapportResumeDto.estDiffuse(r.getStatut()),
+                        r.getDateEnvoi(), r.getDateRemise(), r.getRemisA(), demande.getClient() == null))
                 .orElse(null);
 
         String objet = TenantContext.getCurrentTenant() + "/Demande#" + demandeId;
@@ -129,15 +139,6 @@ public class SuiviAccueilService {
     }
 
     private static String statut(String json) {
-        if (json == null) {
-            return null;
-        }
-        int debut = json.indexOf("\"statut\":\"");
-        if (debut < 0) {
-            return null;
-        }
-        debut += "\"statut\":\"".length();
-        int fin = json.indexOf('"', debut);
-        return fin < 0 ? null : json.substring(debut, fin);
+        return com.backend.common.audit.StatutAudit.extraire(json);
     }
 }

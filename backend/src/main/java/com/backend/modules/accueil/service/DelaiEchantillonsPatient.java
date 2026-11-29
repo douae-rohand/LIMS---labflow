@@ -22,10 +22,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Demandes de patients sur site : acceptées d'office à l'accueil, leurs échantillons sont attendus
- * sous 48 h. Passé ce délai, une demande sans aucun échantillon reçu et sans aucun paiement est
- * refusée automatiquement et sa facture (jamais payée) est annulée par un avoir. Un paiement, même partiel,
- * la maintient en cours.
+ * Demandes de <b>patients sur site</b> (sans compte client) : acceptées d'office à l'accueil, leurs
+ * échantillons sont attendus sous 48 h. Passé ce délai, une demande sans aucun échantillon reçu et sans
+ * aucun paiement est <b>annulée</b> automatiquement (elle avait été acceptée : ce n'est pas un refus) et sa
+ * facture (jamais payée) est annulée par un avoir. Un paiement, même partiel, la maintient en cours :
+ * l'annuler imposerait un remboursement, décidé par le laboratoire.
+ * <p>Les demandes des clients avec compte ne sont jamais annulées automatiquement : le client peut
+ * déposer ses échantillons plus tard, ou annuler lui-même.
  */
 @Slf4j
 @Component
@@ -33,11 +36,12 @@ import java.util.List;
 public class DelaiEchantillonsPatient {
 
     public static final Duration DELAI = Duration.ofHours(48);
-    static final String MOTIF = "Aucun échantillon reçu dans les 48 h suivant l'enregistrement, et aucun paiement.";
+    static final String MOTIF = "Aucun échantillon reçu dans les 48 h suivant l'acceptation, et aucun paiement.";
 
     private final TenantDataSourceRegistry registry;
     private final JournalAuditService journalAuditService;
     private final NotificationsLaboratoire notificationsLaboratoire;
+    private final com.backend.common.tempsreel.ChangementsDirects changementsDirects;
 
     @Value("${app.accueil.delai-echantillons.actif:true}")
     private boolean actif;
@@ -50,7 +54,7 @@ public class DelaiEchantillonsPatient {
 
     /** Toutes les 15 minutes (premier passage une minute après le démarrage). */
     @Scheduled(initialDelay = 60_000, fixedDelay = 900_000)
-    public void refuserDemandesEchues() {
+    public void annulerDemandesEchues() {
         if (!actif) {
             return;
         }
@@ -86,13 +90,13 @@ public class DelaiEchantillonsPatient {
                 }
             }
             for (DemandeEchue demande : echues) {
-                refuser(connexion, laboratoire.schema(), demande, laboratoire.id());
+                annuler(connexion, laboratoire.schema(), demande, laboratoire.id());
             }
         }
     }
 
-    /** Refus et annulation de la facture impayée par un avoir, dans une même transaction. */
-    private void refuser(Connection connexion, String schema, DemandeEchue demande, Long laboratoireId) throws SQLException {
+    /** Annulation de la demande et de sa facture impayée (avoir), dans une même transaction. */
+    private void annuler(Connection connexion, String schema, DemandeEchue demande, Long laboratoireId) throws SQLException {
         String s = "`" + schema + "`";
         String factures;
         connexion.setAutoCommit(false);
@@ -105,8 +109,9 @@ public class DelaiEchantillonsPatient {
                         prochainAvoir(connexion, s), Timestamp.from(Instant.now()), MOTIF, factureId);
             }
             // Le statut est revérifié : une réception ou un paiement arrivé entre-temps l'emporte.
-            int misAJour = executer(connexion, "UPDATE " + s + ".demande SET statut = 'REFUSEE', motif = ?,"
-                    + " date_decision = ? WHERE id_demande = ? AND statut IN ('ACCEPTEE', 'ECHANTILLONS_RECUS', 'PLANIFIEE')"
+            int misAJour = executer(connexion, "UPDATE " + s + ".demande SET statut = 'ANNULEE', motif = ?,"
+                    + " date_decision = ? WHERE id_demande = ? AND client_id IS NULL"
+                    + " AND statut IN ('ACCEPTEE', 'ECHANTILLONS_RECUS', 'PLANIFIEE')"
                     + " AND NOT EXISTS (SELECT 1 FROM " + s + ".echantillon e WHERE e.demande_id = ?)",
                     MOTIF, Timestamp.from(Instant.now()), demande.id(), demande.id());
             if (misAJour == 0) {
@@ -120,16 +125,18 @@ public class DelaiEchantillonsPatient {
         } finally {
             connexion.setAutoCommit(true);
         }
-        log.info("Demande patient {} refusée automatiquement (48 h sans échantillon ni paiement)", demande.numero());
+        log.info("Demande {} annulée automatiquement (48 h sans échantillon ni paiement)", demande.numero());
+        changementsDirects.signaler("DEMANDES", schema, "DEMANDE", demande.id());
+        changementsDirects.signaler("FACTURES", schema, "DEMANDE", demande.id());
         String auteur = emailDe(connexion, demande.decideurId());
-        // Même objet que les autres décisions (« schéma/Demande#id ») : le refus apparaît dans l'historique de la demande.
-        journalAuditService.enregistrer("REFUS_AUTOMATIQUE_DEMANDE", schema + "/Demande", demande.id(), auteur,
+        // Même objet que les autres décisions (« schéma/Demande#id ») : l'annulation apparaît dans l'historique de la demande.
+        journalAuditService.enregistrer("ANNULATION_AUTOMATIQUE_DEMANDE", schema + "/Demande", demande.id(), auteur,
                 "{\"statut\":\"" + demande.statut() + "\"}",
-                "{\"statut\":\"REFUSEE\",\"facturesAnnulees\":\"" + factures + "\"}", MOTIF, laboratoireId);
-        notificationsLaboratoire.notifierApresCommit(RoleUtilisateur.ACCUEIL, laboratoireId, "DEMANDE_REFUSEE_DELAI",
-                "Demande " + demande.numero() + " refusée automatiquement", MOTIF, "/app/suivi-demandes");
-        notificationsLaboratoire.notifierApresCommit(RoleUtilisateur.RESPONSABLE, laboratoireId, "DEMANDE_REFUSEE_DELAI",
-                "Demande " + demande.numero() + " refusée automatiquement", MOTIF, "/app/demandes-clients");
+                "{\"statut\":\"ANNULEE\",\"facturesAnnulees\":\"" + factures + "\"}", MOTIF, laboratoireId);
+        notificationsLaboratoire.notifierApresCommit(RoleUtilisateur.ACCUEIL, laboratoireId, "DEMANDE_ANNULEE_DELAI",
+                "Demande " + demande.numero() + " annulée automatiquement", MOTIF, "/app/suivi-demandes");
+        notificationsLaboratoire.notifierApresCommit(RoleUtilisateur.RESPONSABLE, laboratoireId, "DEMANDE_ANNULEE_DELAI",
+                "Demande " + demande.numero() + " annulée automatiquement", MOTIF, "/app/demandes-clients");
     }
 
     private static String numerosFactures(Connection connexion, String s, Long demandeId) throws SQLException {
@@ -186,7 +193,7 @@ public class DelaiEchantillonsPatient {
         }
     }
 
-    /** L'agent d'accueil qui a enregistré la demande signe l'entrée d'audit du refus automatique. */
+    /** La personne qui a accepté la demande signe l'entrée d'audit de l'annulation automatique. */
     private static String emailDe(Connection connexion, Long utilisateurId) throws SQLException {
         if (utilisateurId == null) {
             return null;

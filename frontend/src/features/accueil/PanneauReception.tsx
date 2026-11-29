@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
-import { Plus, Printer, Tag, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PenLine, Plus, Printer, Tag, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge, Button, Input, Label, Textarea } from "@/components/lab";
 import {
   lireReception,
   ouvrirEtiquettes,
   receptionner,
-  type DetailReception,
   type EchantillonARecevoir,
   type LigneReception,
 } from "@/api/accueil";
@@ -29,23 +28,17 @@ interface Brouillon {
 
 let compteur = 0;
 
-/** Un échantillon proposé par nature attendue, avec les analyses qu'il couvre. */
-function brouillonsInitiaux(detail: DetailReception): Brouillon[] {
-  const dejaPrises = new Set<number>();
-  return detail.naturesAttendues.map((nature) => {
-    const ligneIds = nature.ligneIds.filter((id) => !dejaPrises.has(id));
-    ligneIds.forEach((id) => dejaPrises.add(id));
-    compteur += 1;
-    return {
-      cle: compteur,
-      nature: nature.nature ?? "",
-      conforme: true,
-      motif: "",
-      etat: "",
-      indication: [nature.etatConservation, nature.quantite].filter(Boolean).join(" · ") || undefined,
-      ligneIds,
-    };
-  }).filter((b) => b.ligneIds.length > 0);
+/** Valeurs attendues d'une analyse (première exigence du catalogue), pour pré-remplir sa carte. */
+function attenduLigne(ligne: LigneReception): { nature: string; indication?: string | undefined } {
+  const exigence = ligne.exigences[0];
+  if (!exigence) return { nature: "" };
+  const quantite = exigence.quantiteMinimale != null
+    ? `min. ${exigence.quantiteMinimale}${exigence.unite ? ` ${exigence.unite}` : ""}`
+    : null;
+  return {
+    nature: exigence.nature,
+    indication: [exigence.etatConservation, quantite].filter(Boolean).join(" · ") || undefined,
+  };
 }
 
 function libelleLigne(ligne: LigneReception): string {
@@ -60,30 +53,29 @@ export function PanneauReception({ demandeId, onFermer }: { demandeId: number | 
     enabled: demandeId != null,
   });
   const [brouillons, setBrouillons] = useState<Brouillon[]>([]);
+  const zoneReception = useRef<HTMLElement>(null);
   /** Échantillon dont l'étiquette est affichée. */
   const [etiquette, setEtiquette] = useState<number | null>(null);
   const fermerEtiquette = useCallback(() => setEtiquette(null), []);
+  /** Échantillons que l'on vient d'enregistrer : on propose d'imprimer leurs étiquettes tout de suite. */
+  const [aImprimer, setAImprimer] = useState<number[]>([]);
 
-  // Une proposition par nature attendue, à l'ouverture d'une demande et après chaque réception :
-  // une actualisation en direct ne doit pas effacer la saisie en cours.
+  // Aucune carte au départ : l'accueil choisit chaque analyse reçue dans le tableau.
+  // Saisie vidée seulement au changement de demande (une actualisation en direct la conserve).
   const donnees = detail.data;
-  const [initialisePour, setInitialisePour] = useState<number | null>(null);
   useEffect(() => {
-    if (donnees && initialisePour !== donnees.demande.demandeId) {
-      setBrouillons(brouillonsInitiaux(donnees));
-      setInitialisePour(donnees.demande.demandeId);
-    }
-  }, [donnees, initialisePour]);
-  useEffect(() => {
-    if (demandeId == null) setInitialisePour(null);
+    setBrouillons([]);
+    setAImprimer([]);
   }, [demandeId]);
 
   const envoi = useMutation({
     mutationFn: (echantillons: EchantillonARecevoir[]) => receptionner(demandeId as number, echantillons),
     onSuccess: async (resultat) => {
       toast.success("Réception enregistrée. Le client et les techniciens ont été prévenus.");
+      const avant = new Set((donnees?.echantillons ?? []).map((e) => e.id));
+      setAImprimer(resultat.echantillons.filter((e) => !avant.has(e.id)).map((e) => e.id));
       queryClient.setQueryData(["accueil-reception", demandeId], resultat);
-      setBrouillons(brouillonsInitiaux(resultat));
+      setBrouillons([]);
       await queryClient.invalidateQueries({ queryKey: ["accueil-receptions"] });
       await queryClient.invalidateQueries({ queryKey: ["accueil-tableau"] });
     },
@@ -93,24 +85,33 @@ export function PanneauReception({ demandeId, onFermer }: { demandeId: number | 
   const aRecevoir = (donnees?.lignes ?? []).filter((l) => l.aRecevoir);
   const modifier = (cle: number, changement: Partial<Brouillon>) =>
     setBrouillons((liste) => liste.map((b) => (b.cle === cle ? { ...b, ...changement } : b)));
-  const basculerLigne = (cle: number, ligneId: number, cochee: boolean) =>
-    setBrouillons((liste) => liste.map((b) => {
-      if (b.cle === cle) {
-        return { ...b, ligneIds: cochee ? [...b.ligneIds, ligneId] : b.ligneIds.filter((id) => id !== ligneId) };
-      }
-      // Une analyse n'appartient qu'à un seul échantillon.
-      return cochee ? { ...b, ligneIds: b.ligneIds.filter((id) => id !== ligneId) } : b;
-    }));
-  const ajouter = () => {
+  /**
+   * « À recevoir » d'une analyse : ajoute sa propre carte d'échantillon, pré-remplie avec l'échantillon
+   * attendu (nature, conservation, quantité) ; l'accueil la corrige selon ce qui est réellement déposé.
+   * Rien n'est enregistré avant « Enregistrer la réception ». Un second clic retire la carte.
+   */
+  const basculerDepuisTableau = (ligne: LigneReception) => {
+    if (brouillons.some((b) => b.ligneIds.includes(ligne.id))) {
+      setBrouillons((liste) => liste.filter((b) => !b.ligneIds.includes(ligne.id)));
+      return;
+    }
+    const attendu = attenduLigne(ligne);
     compteur += 1;
-    setBrouillons((liste) => [...liste, { cle: compteur, nature: "", conforme: true, motif: "", etat: "", ligneIds: [] }]);
+    const carte: Brouillon = {
+      cle: compteur, nature: attendu.nature, conforme: true, motif: "", etat: "",
+      indication: attendu.indication, ligneIds: [ligne.id],
+    };
+    setBrouillons((liste) => [...liste, carte]);
+    requestAnimationFrame(() => zoneReception.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   };
+  const enSaisie = (ligneId: number) => brouillons.some((b) => b.ligneIds.includes(ligneId));
+  const ligneDe = (b: Brouillon) => aRecevoir.find((l) => l.id === b.ligneIds[0]);
 
   const erreurs = brouillons.flatMap((b, index) => {
-    const nom = b.nature.trim() || `n° ${index + 1}`;
+    const ligne = ligneDe(b);
+    const nom = ligne ? (ligne.essai ?? ligne.essaiCode ?? ligne.code) : `n° ${index + 1}`;
     return [
       !b.nature.trim() ? `Échantillon ${nom} : indiquez la nature.` : null,
-      b.ligneIds.length === 0 ? `Échantillon ${nom} : cochez au moins une analyse.` : null,
       !b.conforme && !b.motif.trim() ? `Échantillon ${nom} : le motif de non-conformité est obligatoire.` : null,
     ].filter((m): m is string => m != null);
   });
@@ -140,6 +141,36 @@ export function PanneauReception({ demandeId, onFermer }: { demandeId: number | 
               {" "}· {donnees.demande.recues}/{donnees.demande.analyses} analyse(s) couvertes
             </span>
           </div>
+
+          {aImprimer.length > 0 && (
+            <section
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3"
+            >
+              <p className="font-semibold text-emerald-900">
+                <Printer className="mr-1.5 inline size-4" aria-hidden="true" />
+                Imprimer {aImprimer.length > 1 ? `les ${aImprimer.length} étiquettes` : "l'étiquette"} ?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(["PLANCHE", "UNITAIRE"] as const).map((format) => (
+                  <Button
+                    key={format}
+                    size="sm"
+                    variant={format === "PLANCHE" ? "primary" : "secondary"}
+                    onClick={() => {
+                      const ids = aImprimer;
+                      setAImprimer([]);
+                      void ouvrirEtiquettes(donnees.demande.demandeId, { echantillonIds: ids, format })
+                        .catch((erreur: unknown) => toast.error(messageErreur(erreur, "Les étiquettes n'ont pas pu être générées.")));
+                    }}
+                  >
+                    {format === "PLANCHE" ? "Imprimer (planche A4)" : "Une étiquette par page"}
+                  </Button>
+                ))}
+                <Button size="sm" variant="ghost" onClick={() => setAImprimer([])}>Plus tard</Button>
+              </div>
+            </section>
+          )}
 
           <section>
             <h3 className="mb-2 font-bold text-ink-900">Analyses de la demande</h3>
@@ -176,8 +207,18 @@ export function PanneauReception({ demandeId, onFermer }: { demandeId: number | 
                           <Badge size="sm" variant="mint">{ligne.echantillonReference}</Badge>
                         ) : ligne.echantillonReference ? (
                           <Badge size="sm" variant="dark">{ligne.echantillonReference} · non conforme</Badge>
+                        ) : enSaisie(ligne.id) ? (
+                          <button type="button" onClick={() => basculerDepuisTableau(ligne)}
+                            aria-pressed="true" title="Retirer la carte de cette analyse (rien n'est encore enregistré)"
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-400 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600">
+                            <PenLine className="size-3.5" aria-hidden="true" /> En saisie · retirer
+                          </button>
                         ) : (
-                          <Badge size="sm" variant="lime">À recevoir</Badge>
+                          <button type="button" onClick={() => basculerDepuisTableau(ligne)}
+                            aria-pressed="false" title="Ajouter la carte d'échantillon de cette analyse, pré-remplie"
+                            className="inline-flex items-center gap-1 rounded-full border border-emerald-600 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                            <Plus className="size-3.5" aria-hidden="true" /> À recevoir
+                          </button>
                         )}
                       </td>
                     </tr>
@@ -188,23 +229,27 @@ export function PanneauReception({ demandeId, onFermer }: { demandeId: number | 
           </section>
 
           {aRecevoir.length > 0 && (
-            <section className="rounded-2xl border border-brand-900/15 bg-surface-alt/40 p-4">
+            <section ref={zoneReception} className="scroll-mt-4 rounded-2xl border border-brand-900/15 bg-surface-alt/40 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-bold text-ink-900">Nouvelle réception</h3>
                   <p className="text-xs text-muted-foreground">
-                    Un échantillon est proposé par nature attendue. Retirez ceux qui n'ont pas été déposés : la réception peut être partielle.
+                    Cliquez sur « À recevoir » dans le tableau pour chaque échantillon déposé : sa carte est pré-remplie.
+                    Corrigez la nature et l'état constaté selon l'échantillon réellement reçu, puis enregistrez.
                   </p>
                 </div>
-                <Button size="sm" variant="secondary" icon={<Plus className="size-4" aria-hidden="true" />} iconPosition="left" onClick={ajouter}>
-                  Ajouter un échantillon
-                </Button>
               </div>
 
               <div className="flex flex-col gap-3">
                 {brouillons.map((brouillon, index) => (
                   <fieldset key={brouillon.cle} className="rounded-2xl border border-brand-900/10 bg-card p-4">
                     <legend className="sr-only">Échantillon {index + 1}</legend>
+                    {ligneDe(brouillon) && (
+                      <p className="mb-3 text-sm font-bold text-ink-900">
+                        {libelleLigne(ligneDe(brouillon) as LigneReception)}
+                        {ligneDe(brouillon)?.domaine ? <span className="font-normal text-muted-foreground"> · {ligneDe(brouillon)?.domaine}</span> : null}
+                      </p>
+                    )}
                     <div className="grid gap-3 md:grid-cols-2">
                       <div className="flex flex-col gap-1.5">
                         <Label htmlFor={`nature-${brouillon.cle}`}>Nature</Label>
@@ -244,34 +289,18 @@ export function PanneauReception({ demandeId, onFermer }: { demandeId: number | 
                       </div>
                     )}
 
-                    <div className="mt-3">
-                      <p className="mb-1.5 text-xs font-semibold text-ink-900">Analyses couvertes</p>
-                      <div className="flex flex-wrap gap-2">
-                        {aRecevoir.map((ligne) => {
-                          const cochee = brouillon.ligneIds.includes(ligne.id);
-                          return (
-                            <label key={ligne.id} className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs ${
-                              cochee ? "border-brand-900 bg-brand-900/5 text-brand-900" : "border-brand-900/10 text-muted-foreground"
-                            }`}>
-                              <input type="checkbox" className="size-4 accent-brand-900" checked={cochee}
-                                onChange={(event) => basculerLigne(brouillon.cle, ligne.id, event.target.checked)} />
-                              {libelleLigne(ligne)}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-
                     <div className="mt-3 flex justify-end">
                       <Button size="sm" variant="ghost" icon={<Trash2 className="size-4" aria-hidden="true" />} iconPosition="left"
                         onClick={() => setBrouillons((liste) => liste.filter((b) => b.cle !== brouillon.cle))}>
-                        Non déposé
+                        Retirer
                       </Button>
                     </div>
                   </fieldset>
                 ))}
                 {brouillons.length === 0 && (
-                  <p className="text-xs text-muted-foreground">Aucun échantillon à enregistrer. Ajoutez-en un pour commencer.</p>
+                  <p className="rounded-xl border border-dashed border-brand-900/15 px-4 py-3 text-xs text-muted-foreground">
+                    Aucun échantillon en saisie. Cliquez sur « À recevoir » d'une analyse dans le tableau ci-dessus.
+                  </p>
                 )}
               </div>
 

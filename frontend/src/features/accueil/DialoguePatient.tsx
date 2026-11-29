@@ -1,8 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button, Input, Label, Select } from "@/components/lab";
-import { enregistrerPatient, type FichePatient, type Patient } from "@/api/accueil";
+import { enregistrerPatient, listerPatients, type FichePatient, type Patient } from "@/api/accueil";
 import { Dialogue } from "@/features/super-admin/Fenetres";
 import { messageErreur } from "@/features/responsable/commun";
 
@@ -34,13 +34,23 @@ function erreurs(f: FichePatient): string[] {
   ].filter((m): m is string => m != null);
 }
 
-/** Création (patient = null) ou modification d'une fiche patient. */
-export function DialoguePatient({ ouvert, patient, onFermer }: {
+const chiffres = (valeur: string | null | undefined) => (valeur ?? "").replace(/\D/g, "").slice(-9);
+
+/**
+ * Création (patient = null) ou modification d'une fiche patient. Un CIN déjà enregistré bloque
+ * l'enregistrement (un patient = un CIN) ; un téléphone identique est signalé sans bloquer.
+ */
+export function DialoguePatient({ ouvert, patient, onFermer, onEnregistre, onChoisir }: {
   ouvert: boolean;
   patient: Patient | null;
   onFermer: () => void;
+  /** Patient créé ou modifié (pour le sélectionner aussitôt). */
+  onEnregistre?: (patient: Patient) => void;
+  /** Choisir la fiche existante signalée comme doublon. */
+  onChoisir?: (patient: Patient) => void;
 }) {
   const queryClient = useQueryClient();
+  const existants = useQuery({ queryKey: ["accueil-patients"], queryFn: listerPatients, enabled: ouvert });
   const [fiche, setFiche] = useState<FichePatient>(ficheDe(null));
   const [tente, setTente] = useState(false);
 
@@ -58,12 +68,23 @@ export function DialoguePatient({ ouvert, patient, onFermer }: {
     onSuccess: async (enregistre) => {
       toast.success(patient ? "Fiche patient mise à jour." : `Patient enregistré sous le code ${enregistre.code}.`);
       await queryClient.invalidateQueries({ queryKey: ["accueil-patients"] });
+      onEnregistre?.(enregistre);
       onFermer();
     },
     onError: (erreur) => toast.error(messageErreur(erreur, "La fiche patient n'a pas pu être enregistrée.")),
   });
 
-  const problemes = erreurs(fiche);
+  const autres = (existants.data ?? []).filter((p) => p.id !== patient?.id);
+  const cinSaisi = fiche.cin.trim().toUpperCase();
+  const memeCin = cinSaisi ? autres.find((p) => (p.cin ?? "").trim().toUpperCase() === cinSaisi) : undefined;
+  const telSaisi = chiffres(fiche.telephone);
+  const memeTelephone = telSaisi.length >= 8 && !memeCin
+    ? autres.filter((p) => chiffres(p.telephone) === telSaisi)
+    : [];
+  const problemes = [
+    ...erreurs(fiche),
+    ...(memeCin ? [`Ce CIN est déjà enregistré pour ${memeCin.prenom} ${memeCin.nom} (${memeCin.code}).`] : []),
+  ];
   const champ = (cle: keyof FichePatient) => (event: { target: { value: string } }) =>
     setFiche((f) => ({ ...f, [cle]: event.target.value }));
 
@@ -121,6 +142,34 @@ export function DialoguePatient({ ouvert, patient, onFermer }: {
             Le patient (ou son représentant légal) consent au traitement de ses données de santé par le laboratoire,
             conformément à la loi 09-08 (CNDP).
           </label>
+        )}
+        {memeCin && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <span>
+              CIN déjà enregistré : <strong>{memeCin.prenom} {memeCin.nom}</strong> ({memeCin.code}
+              {memeCin.telephone ? ` · ${memeCin.telephone}` : ""}). Un patient ne peut avoir qu'une fiche.
+            </span>
+            {onChoisir && (
+              <Button type="button" size="sm" variant="secondary" onClick={() => { onChoisir(memeCin); onFermer(); }}>
+                Choisir ce patient
+              </Button>
+            )}
+          </div>
+        )}
+        {memeTelephone.length > 0 && (
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span>Même téléphone que : vérifiez qu'il ne s'agit pas de la même personne.</span>
+            {memeTelephone.slice(0, 3).map((p) => (
+              <span key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span><strong>{p.prenom} {p.nom}</strong> ({p.code}{p.cin ? ` · CIN ${p.cin}` : ""})</span>
+                {onChoisir && (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => { onChoisir(p); onFermer(); }}>
+                    Choisir
+                  </Button>
+                )}
+              </span>
+            ))}
+          </div>
         )}
         {tente && problemes.length > 0 && (
           <ul className="list-disc pl-5 text-xs text-red-700">{problemes.map((p) => <li key={p}>{p}</li>)}</ul>

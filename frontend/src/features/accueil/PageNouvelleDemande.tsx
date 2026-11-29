@@ -8,6 +8,7 @@ import {
   listerCatalogueAccueil,
   listerClients,
   listerPatients,
+  type Patient,
   type PieceJointeUpload,
   type TypeDemandeAccueil,
 } from "@/api/accueil";
@@ -48,6 +49,7 @@ export function PageNouvelleDemande() {
   const [domaine, setDomaine] = useState("");
   const [clientOuvert, setClientOuvert] = useState(false);
   const [patientOuvert, setPatientOuvert] = useState(false);
+  const [recherchePatient, setRecherchePatient] = useState("");
   const [piecesJointes, setPiecesJointes] = useState<PieceJointeUpload[]>([]);
 
   const essais = catalogue.data ?? [];
@@ -179,9 +181,15 @@ export function PageNouvelleDemande() {
                     <UserPlus className="size-3.5" aria-hidden="true" /> Nouveau patient
                   </button>
                 </div>
-                <FiltreSelect className="w-full" libelle="Patient" tous={patient ? "Choisir le patient" : "Aucun patient"}
-                  valeur={patientId} onChange={setPatientId}
-                  options={(patients.data ?? []).map((p) => [String(p.id), `${p.prenom} ${p.nom} (${p.code})`])} />
+                <SelecteurPatient
+                  patients={patients.data ?? []}
+                  valeur={patientId}
+                  onChange={setPatientId}
+                  recherche={recherchePatient}
+                  onRecherche={setRecherchePatient}
+                  obligatoire={patient}
+                  onNouveau={() => setPatientOuvert(true)}
+                />
               </div>
               <div className="flex flex-col gap-1.5 md:col-span-2">
                 <Label htmlFor="nd-titre">Intitulé *</Label>
@@ -283,7 +291,7 @@ export function PageNouvelleDemande() {
             <section className="rounded-2xl border border-brand-900/10 bg-card p-5">
               <h2 className="mb-1 text-sm font-extrabold text-ink-900">3. Échantillons</h2>
               <p className="mb-4 text-xs text-muted-foreground">
-                Sans échantillon reçu sous 48 h, la demande est refusée automatiquement, sauf si le patient a déjà payé (même partiellement).
+                Sans échantillon reçu sous 48 h, la demande est annulée automatiquement (facture annulée par un avoir), sauf si le patient a déjà payé (même partiellement).
               </p>
               <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Échantillons">
                 {([
@@ -339,7 +347,77 @@ export function PageNouvelleDemande() {
       <DialogueClient ouvert={clientOuvert}
         onFermer={() => { setClientOuvert(false); void queryClient.invalidateQueries({ queryKey: ["accueil-clients"] }); }} />
       <DialoguePatient ouvert={patientOuvert} patient={null}
+        onEnregistre={(p) => { setPatientId(String(p.id)); setRecherchePatient(""); }}
+        onChoisir={(p) => { setPatientId(String(p.id)); setRecherchePatient(""); }}
         onFermer={() => { setPatientOuvert(false); void queryClient.invalidateQueries({ queryKey: ["accueil-patients"] }); }} />
     </Container>
+  );
+}
+
+const normaliser = (valeur: string | null | undefined) =>
+  (valeur ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const chiffresTel = (valeur: string | null | undefined) => (valeur ?? "").replace(/\D/g, "");
+
+/** Recherche du patient par nom, code, CIN ou téléphone ; le patient choisi s'affiche en résumé. */
+function SelecteurPatient({ patients, valeur, onChange, recherche, onRecherche, obligatoire, onNouveau }: {
+  patients: Patient[];
+  valeur: string;
+  onChange: (id: string) => void;
+  recherche: string;
+  onRecherche: (texte: string) => void;
+  obligatoire: boolean;
+  onNouveau: () => void;
+}) {
+  const choisi = patients.find((p) => String(p.id) === valeur);
+  if (choisi) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand-900/30 bg-brand-900/5 px-3 py-2">
+        <div className="min-w-0">
+          <p className="font-semibold text-ink-900">{choisi.prenom} {choisi.nom} <span className="font-normal text-muted-foreground">({choisi.code})</span></p>
+          <p className="text-xs text-muted-foreground">
+            {[choisi.cin ? `CIN ${choisi.cin}` : "Sans CIN", choisi.telephone, choisi.dateNaissance].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <Button type="button" size="sm" variant="ghost" onClick={() => onChange("")}>Changer</Button>
+      </div>
+    );
+  }
+  const texte = normaliser(recherche);
+  const tel = chiffresTel(recherche);
+  const resultats = texte.length < 2 ? [] : patients.filter((p) =>
+    normaliser(`${p.prenom} ${p.nom}`).includes(texte)
+    || normaliser(`${p.nom} ${p.prenom}`).includes(texte)
+    || normaliser(p.code).includes(texte)
+    || normaliser(p.cin).includes(texte)
+    || (tel.length >= 4 && chiffresTel(p.telephone).includes(tel)),
+  ).slice(0, 8);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Input id="nd-patient" value={recherche} onChange={(e) => onRecherche(e.target.value)}
+        placeholder="Nom, CIN, téléphone ou code patient" autoComplete="off"
+        aria-describedby="nd-patient-aide" />
+      <p id="nd-patient-aide" className="text-xs text-muted-foreground">
+        {obligatoire ? "Recherchez le patient avant d'en créer un : un CIN ne peut avoir qu'une fiche." : "Facultatif pour un client."}
+      </p>
+      {texte.length >= 2 && (
+        <ul className="max-h-56 overflow-y-auto rounded-2xl border border-brand-900/10 bg-card" aria-label="Patients trouvés">
+          {resultats.map((p) => (
+            <li key={p.id} className="border-t border-brand-900/5 first:border-t-0">
+              <button type="button" onClick={() => onChange(String(p.id))}
+                className="flex w-full flex-col px-3 py-2 text-left hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-brand-900">
+                <span className="font-semibold text-ink-900">{p.prenom} {p.nom} <span className="font-normal text-muted-foreground">({p.code})</span></span>
+                <span className="text-xs text-muted-foreground">{[p.cin ? `CIN ${p.cin}` : "Sans CIN", p.telephone].filter(Boolean).join(" · ")}</span>
+              </button>
+            </li>
+          ))}
+          {resultats.length === 0 && (
+            <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-muted-foreground">
+              Aucun patient trouvé.
+              <Button type="button" size="sm" variant="secondary" onClick={onNouveau}>Créer le patient</Button>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
   );
 }
