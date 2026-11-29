@@ -13,7 +13,8 @@ interface DetailDemandeEnteteProps {
 
 /** En-tête du détail : référence, objet, statut, laboratoire et total. */
 export function DetailDemandeEntete({ demande, onDemanderAnnulation }: DetailDemandeEnteteProps) {
-  const annulable = demande.statut === "NOUVEAU";
+  // Calculé par le serveur : aucune analyse démarrée et aucun paiement reçu.
+  const annulable = demande.annulable === true;
 
   const ouvrirPieceJointe = async (pieceJointeId: number) => {
     try {
@@ -111,11 +112,10 @@ export function DetailDemandeEntete({ demande, onDemanderAnnulation }: DetailDem
                     variant="ghost"
                     icon={<Download className="size-4" aria-hidden="true" />}
                     iconPosition="left"
-                    onClick={() => void telechargerPieceJointeDemande(
-                      demande.id,
-                      document.id,
+                    onClick={() => void apiClient.download(
+                      `/client/demandes/${demande.laboratoireId}/${demande.id}/pieces-jointes/${document.id}`,
                       document.nomFichier || document.code,
-                    )}
+                    ).catch((error: unknown) => console.error("Erreur lors du téléchargement de la pièce jointe:", error))}
                   >
                     Télécharger
                   </Button>

@@ -61,8 +61,9 @@ export function AnnulerDemandeDialog({
         <AlertDialogHeader>
           <AlertDialogTitle className="text-ink-900">Annuler la demande</AlertDialogTitle>
           <AlertDialogDescription>
-            Indiquez le motif de l&apos;annulation. Cette action est définitive tant que le
-            laboratoire n&apos;a pas accepté la demande.
+            Indiquez le motif de l&apos;annulation. Cette action est définitive. Une demande ne peut
+            être annulée que tant qu&apos;elle n&apos;est pas payée ; une facture déjà émise est annulée
+            par un avoir.
           </AlertDialogDescription>
         </AlertDialogHeader>
 

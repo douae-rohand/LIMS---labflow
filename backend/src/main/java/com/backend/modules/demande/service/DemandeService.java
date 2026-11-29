@@ -102,6 +102,7 @@ public class DemandeService {
     private final JournalAuditService journalAuditService;
     private final JournalAuditRepository journalAuditRepository;
     private final FacturationAdminService facturationAdminService;
+    private final com.backend.modules.facturation.service.AnnulationFactures annulationFactures;
     private final com.backend.integration.sendgrid.EmailService emailService;
     private final com.backend.modules.notification.service.NotificationsLaboratoire notificationsLaboratoire;
     private final com.backend.integration.n8n.NotificationN8nService notificationN8nService;
@@ -289,7 +290,7 @@ public class DemandeService {
      *   <li><b>CLIENT</b> (compte client) : statut NOUVEAU, le responsable accepte ou refuse ;</li>
      *   <li><b>PATIENT</b> sur site (fiche patient, sans compte) : acceptée d'office, facture émise
      *   aussitôt pour un paiement au guichet ; ses échantillons sont attendus sous 48 h, faute de
-     *   quoi la demande est refusée automatiquement si rien n'a été payé
+     *   quoi la demande est annulée automatiquement si rien n'a été payé
      *   ({@link com.backend.modules.accueil.service.DelaiEchantillonsPatient}).</li>
      * </ul>
      */
@@ -397,8 +398,14 @@ public class DemandeService {
         return valeur == null || valeur.isBlank() ? null : valeur.trim();
     }
 
+    /** Statuts où le client peut encore annuler : avant le démarrage de toute analyse. */
+    private static final List<String> STATUTS_ANNULABLES = StatutDemande.noms(List.of(
+            StatutDemande.NOUVEAU, StatutDemande.ACCEPTEE, StatutDemande.ECHANTILLONS_RECUS, StatutDemande.PLANIFIEE));
+
     /**
-     * Annule une demande au statut NOUVEAU. Transition atomique.
+     * Annule une demande du client : seulement si elle est <b>impayée</b> (aucun paiement, même
+     * partiel) et qu'aucune analyse n'a démarré. Une facture déjà émise est annulée par un avoir.
+     * Le logiciel ne gère pas les remboursements : une demande payée ne s'annule jamais.
      */
     public DemandeDetailClientDto annuler(Long utilisateurId, Long laboratoireId,
                                           Long demandeId, String motif) {
@@ -406,24 +413,28 @@ public class DemandeService {
         String nomSchema = labo.getNomSchema();
         String motifPropre = motif.trim();
 
-        int misesAJour = tenantExecutor.inTenant(nomSchema, () -> {
+        String statutAvant = tenantExecutor.inTenant(nomSchema, () -> {
             Demande demande = demandeRepository.findByIdAndClient_UtilisateurId(demandeId, utilisateurId)
                     .orElseThrow(() -> new ResourceNotFoundException("Demande", "id", demandeId));
-            if (!StatutDemande.estNouvelle(demande.getStatut())) {
+            if (!STATUTS_ANNULABLES.contains(demande.getStatut())) {
+                throw new BusinessRuleException("ANNULATION_IMPOSSIBLE",
+                        "Cette demande ne peut plus être annulée : les analyses ont déjà commencé.");
+            }
+            if (annulationFactures.demandePayee(demandeId)) {
+                throw new BusinessRuleException("DEMANDE_PAYEE",
+                        "Cette demande a déjà été payée (en totalité ou en partie) : elle ne peut plus être annulée.");
+            }
+            String avant = demande.getStatut();
+            if (demandeRepository.annulerSiStatut(demandeId, motifPropre, STATUTS_ANNULABLES) == 0) {
                 throw new BusinessRuleException("ANNULATION_IMPOSSIBLE",
                         "Cette demande ne peut plus être annulée.");
             }
-            return demandeRepository.annulerSiNouvelle(demandeId, motifPropre,
-                    StatutDemande.NOUVEAU.aliasesPersistés());
+            annulationFactures.annulerParAvoir(demandeId, "Demande annulée par le client : " + motifPropre);
+            return avant;
         });
 
-        if (misesAJour == 0) {
-            throw new BusinessRuleException("ANNULATION_IMPOSSIBLE",
-                    "Cette demande ne peut plus être annulée.");
-        }
-
         enregistrerAuditDemande("ANNULATION_DEMANDE", nomSchema, demandeId,
-                StatutDemande.NOUVEAU.name(), StatutDemande.ANNULEE.name(), motifPropre);
+                StatutDemande.depuis(statutAvant).name(), StatutDemande.ANNULEE.name(), motifPropre);
         String numeroAnnule = tenantExecutor.inTenant(nomSchema, () ->
                 demandeRepository.findById(demandeId).map(Demande::getNumero).orElse(""));
         notificationsLaboratoire.notifierApresCommit(com.backend.modules.utilisateur.entity.RoleUtilisateur.RESPONSABLE, laboratoireId,
@@ -489,6 +500,8 @@ public class DemandeService {
                 .echantillons(echantillonsDto)
                 .historique(historiqueDto)
                 .documents(documentsDto)
+                .annulable(STATUTS_ANNULABLES.contains(demande.getStatut())
+                        && !tenantExecutor.inTenant(nomSchema, () -> annulationFactures.demandePayee(demandeId)))
                 .build();
     }
 
@@ -653,7 +666,7 @@ public class DemandeService {
     @Transactional
     public DemandeLaboratoireDto refuser(Long id, String motif) {
         exigerRoleDecision(StatutDemande.REFUSEE);
-        Demande demande = charger(id);
+        Demande demande = chargerPourDecision(id);
         exigerNouvelle(demande);
         appliquerDecision(demande, StatutDemande.REFUSEE, validerMotif(motif));
         Demande sauvegardee = demandeRepository.save(demande);
@@ -695,7 +708,7 @@ public class DemandeService {
     }
 
     private Demande enregistrerAcceptation(Long id) {
-        Demande demande = charger(id);
+        Demande demande = chargerPourDecision(id);
         exigerNouvelle(demande);
         appliquerDecision(demande, StatutDemande.ACCEPTEE, null);
         return demandeRepository.save(demande);
@@ -1095,6 +1108,15 @@ public class DemandeService {
         return complet.isEmpty() ? null : complet;
     }
 
+    /**
+     * Charge la demande verrouillée : deux décisions simultanées (accepter et refuser, ou deux
+     * acceptations) s'exécutent l'une après l'autre, et la seconde voit le statut déjà changé.
+     */
+    private Demande chargerPourDecision(Long id) {
+        return demandeRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Demande", "id", id));
+    }
+
     private Demande charger(Long id) {
         return demandeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Demande", "id", id));
@@ -1158,8 +1180,12 @@ public class DemandeService {
             Laboratoire l = laboratoireRepository
                     .findByIdAndStatut(laboratoireId, STATUT_LABORATOIRE_ACTIF)
                     .orElse(null);
-            if (l != null) {
+            if (l != null && laboratoireRepository.aPersonnelActif(laboratoireId)) {
                 return l;
+            }
+            if (l != null) {
+                throw new BusinessRuleException("LABORATOIRE_INDISPONIBLE",
+                        "Le laboratoire n'accepte pas encore de demandes : son équipe n'est pas active.");
             }
             if (laboratoireRepository.existsById(laboratoireId)) {
                 throw new BusinessRuleException(
@@ -1222,16 +1248,7 @@ public class DemandeService {
     }
 
     private String extraireStatut(String json) {
-        if (json == null) {
-            return null;
-        }
-        int idx = json.indexOf("\"statut\":\"");
-        if (idx < 0) {
-            return null;
-        }
-        int start = idx + "\"statut\":\"".length();
-        int end = json.indexOf("\"", start);
-        return end < 0 ? null : json.substring(start, end);
+        return com.backend.common.audit.StatutAudit.extraire(json);
     }
 
     /**

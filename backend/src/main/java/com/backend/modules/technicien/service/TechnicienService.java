@@ -95,9 +95,11 @@ public class TechnicienService {
     private final ValidationRepository validationRepository;
     private final ExigenceEchantillonRepository exigenceEchantillonRepository;
     private final DemandeRepository demandeRepository;
+    private final com.backend.modules.facturation.service.AnnulationFactures annulationFactures;
     private final JournalAuditService journalAuditService;
     private final com.backend.common.audit.JournalAuditRepository journalAuditRepository;
     private final com.backend.common.tenant.TenantExecutor tenantExecutor;
+    private final com.backend.modules.notification.service.NotificationsLaboratoire notificationsLaboratoire;
 
     // =========================================================================
     // LOT A — Lecture
@@ -638,11 +640,14 @@ public class TechnicienService {
 
         // Transition demande ACCEPTEE → EN_COURS (une seule fois, conditionnel)
         Long demandeId = ligne.getDemande().getId();
+        // Statut réel avant le passage (ACCEPTEE, ECHANTILLONS_RECUS ou PLANIFIEE)
+        String statutAvantDemande = demandeRepository.statutDe(demandeId);
         int demandeUpdated = demandeRepository.passerEnCoursSiAcceptee(demandeId);
         if (demandeUpdated > 0) {
             journalAuditService.enregistrer(
                     "DEMANDE_EN_COURS", "Demande", demandeId, acteur,
-                    "ACCEPTEE", "EN_COURS", "Premier essai démarré", labId);
+                    com.backend.common.audit.StatutAudit.json(statutAvantDemande),
+                    com.backend.common.audit.StatutAudit.json("EN_COURS"), "Premier essai démarré", labId);
         }
 
         // Audit (après commit, acteur résolu dans le thread appelant)
@@ -899,17 +904,45 @@ public class TechnicienService {
      * Vérifie si toutes les lignes de la demande sont closes (TERMINE ou NON_REALISABLE).
      * Si oui, tente la transition EN_COURS → EN_VALIDATION (atomique, une seule fois).
      */
-    void tenterTransitionEnValidation(Long demandeId, String acteur, Long labId) {
+    public void tenterTransitionEnValidation(Long demandeId, String acteur, Long labId) {
         List<LigneEssai> lignesDemande = ligneEssaiRepository.findByDemandeIdLeger(demandeId);
+        boolean aucuneRealisable = !lignesDemande.isEmpty()
+                && lignesDemande.stream().allMatch(le -> le.getStatut() == StatutEssai.NON_REALISABLE);
+        // Aucune analyse réalisable et demande impayée : elle est annulée, sa facture par un avoir.
+        // Payée (même en partie) : jamais annulée (pas de remboursement) ; elle suit le circuit normal
+        // et le rapport indique les analyses non réalisables.
+        if (aucuneRealisable && !annulationFactures.demandePayee(demandeId)) {
+            String statutAvant = demandeRepository.statutDe(demandeId);
+            if (demandeRepository.annulerSiEnTraitement(demandeId) > 0) {
+                String motif = "Aucune analyse réalisable : demande close sans rapport";
+                java.util.List<String> avoirs = annulationFactures.annulerParAvoir(demandeId, motif);
+                journalAuditService.enregistrer(
+                        "DEMANDE_ANNULEE_NON_REALISABLE", "Demande", demandeId, acteur,
+                        com.backend.common.audit.StatutAudit.json(statutAvant),
+                        com.backend.common.audit.StatutAudit.json("ANNULEE"), motif, labId);
+                notificationsLaboratoire.notifierApresCommit(com.backend.modules.utilisateur.entity.RoleUtilisateur.ADMINISTRATEUR, labId,
+                        "DEMANDE_NON_REALISABLE", "Demande close : aucune analyse réalisable",
+                        motif + (avoirs.isEmpty() ? "." : ". Facture annulée par l'avoir " + String.join(", ", avoirs) + "."),
+                        "/app/facturation");
+                notificationsLaboratoire.notifierApresCommit(com.backend.modules.utilisateur.entity.RoleUtilisateur.RESPONSABLE, labId,
+                        "DEMANDE_NON_REALISABLE", "Demande close : aucune analyse réalisable",
+                        motif + ".", "/app/demandes-clients");
+            }
+            return;
+        }
         boolean toutesCloses = lignesDemande.stream().allMatch(
                 le -> le.getStatut() == StatutEssai.TERMINE
                         || le.getStatut() == StatutEssai.NON_REALISABLE);
         if (toutesCloses && !lignesDemande.isEmpty()) {
-            int updated = demandeRepository.passerEnValidationSiEnCours(demandeId);
+            // Payée et aucune analyse réalisable : la demande va en validation même si rien n'avait démarré.
+            int updated = aucuneRealisable
+                    ? demandeRepository.passerEnValidationSiEnTraitement(demandeId)
+                    : demandeRepository.passerEnValidationSiEnCours(demandeId);
             if (updated > 0) {
                 journalAuditService.enregistrer(
                         "DEMANDE_EN_VALIDATION", "Demande", demandeId, acteur,
-                        "EN_COURS", "EN_VALIDATION",
+                        com.backend.common.audit.StatutAudit.json("EN_COURS"),
+                        com.backend.common.audit.StatutAudit.json("EN_VALIDATION"),
                         "Toutes les lignes terminées ou non réalisables", labId);
             }
         }

@@ -35,4 +35,6 @@ public class DemandeDetailClientDto {
     private List<EchantillonClientDto> echantillons;
     private List<HistoriqueEntreeDto> historique;
     private List<DocumentDemandeDto> documents;
+    /** Annulable par le client : aucune analyse démarrée et aucun paiement reçu. */
+    private boolean annulable;
 }
