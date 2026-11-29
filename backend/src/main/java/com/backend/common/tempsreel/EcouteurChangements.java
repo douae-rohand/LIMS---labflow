@@ -57,6 +57,11 @@ public class EcouteurChangements implements PostCommitInsertEventListener, PostC
             Map.entry("DemandeIntegration", "PLATEFORME"), Map.entry("DocumentIntegration", "PLATEFORME"),
             Map.entry("Laboratoire", "PLATEFORME"));
 
+    /** Domaine suivi pour une entité (nom simple de la classe), ou null si elle n'est pas suivie. */
+    static String domaine(String entite) {
+        return DOMAINES.get(entite);
+    }
+
     private final EntityManagerFactory entityManagerFactory;
     private final DiffuseurTempsReel diffuseur;
 

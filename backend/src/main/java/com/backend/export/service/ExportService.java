@@ -179,7 +179,8 @@ public class ExportService {
         List<String> entetes = List.of("Code", "Date action", "Action", "Objet", "Valeur avant", "Valeur après", "Motif", "Acteur", "Rôle");
         List<List<String>> lignes = new ArrayList<>();
 
-        Page<AuditEntryDto> page = auditAdminService.toutesEntries(PageRequest.of(0, MAX_LIGNES));
+        Page<AuditEntryDto> page = auditAdminService.toutesEntries(PageRequest.of(0, MAX_LIGNES,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "dateAction")));
         for (AuditEntryDto entry : page.getContent()) {
             List<String> ligne = new ArrayList<>();
             ligne.add(protegerCellule(entry.getCode()));

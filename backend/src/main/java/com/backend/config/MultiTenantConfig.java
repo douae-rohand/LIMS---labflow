@@ -2,6 +2,7 @@ package com.backend.config;
 
 import com.backend.common.tenant.TenantContext;
 import com.backend.common.tenant.TenantDataSourceRegistry;
+import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.jdbc.DataSourceBuilder;
@@ -36,21 +37,59 @@ public class MultiTenantConfig {
     @Value("${spring.datasource.driver-class-name:com.mysql.cj.jdbc.Driver}")
     private String driverClassName;
 
+    // Le pool central est construit ici : spring.datasource.hikari.* doit donc être lu explicitement.
+    @Value("${spring.datasource.hikari.pool-name:lims-central-pool}")
+    private String centralPoolName;
+
+    @Value("${spring.datasource.hikari.maximum-pool-size:20}")
+    private int centralMaximum;
+
+    @Value("${spring.datasource.hikari.minimum-idle:5}")
+    private int centralMinimumInactif;
+
+    @Value("${spring.datasource.hikari.connection-timeout:30000}")
+    private long delaiConnexion;
+
+    @Value("${spring.datasource.hikari.idle-timeout:600000}")
+    private long delaiInactivite;
+
+    /**
+     * Pool de chaque laboratoire : même plafond qu'avant (les transactions imbriquées prennent deux
+     * connexions), mais les connexions inutilisées sont fermées au lieu d'être gardées ouvertes.
+     */
+    @Value("${app.tenant.pool.maximum-pool-size:10}")
+    private int tenantMaximum;
+
+    @Value("${app.tenant.pool.minimum-idle:0}")
+    private int tenantMinimumInactif;
+
+    @Value("${app.tenant.pool.idle-timeout:120000}")
+    private long tenantDelaiInactivite;
+
     @Bean(name = "centralDataSource")
     public DataSource centralDataSource() {
-        return DataSourceBuilder.create()
+        HikariDataSource pool = DataSourceBuilder.create()
+                .type(HikariDataSource.class)
                 .url(centralUrl)
                 .username(centralUsername)
                 .password(centralPassword)
                 .driverClassName(driverClassName)
                 .build();
+        pool.setPoolName(centralPoolName);
+        pool.setMaximumPoolSize(centralMaximum);
+        pool.setMinimumIdle(Math.min(centralMinimumInactif, centralMaximum));
+        pool.setConnectionTimeout(delaiConnexion);
+        pool.setIdleTimeout(delaiInactivite);
+        return pool;
     }
 
     @Bean
     public TenantDataSourceRegistry tenantDataSourceRegistry(
             @Qualifier("centralDataSource") DataSource centralDataSource) {
         return new TenantDataSourceRegistry(
-                centralDataSource, centralUrl, centralUsername, centralPassword, driverClassName);
+                centralDataSource, centralUrl, centralUsername, centralPassword, driverClassName,
+                new TenantDataSourceRegistry.ReglagesPool(
+                        tenantMaximum, tenantMinimumInactif, delaiConnexion, tenantDelaiInactivite));
     }
 
     @Bean

@@ -26,6 +26,7 @@ public class CommissionFactures {
 
     private final TenantDataSourceRegistry registry;
     private final JournalAuditService journalAuditService;
+    private final com.backend.common.tempsreel.ChangementsDirects changementsDirects;
 
     /** @return nombre de factures mises à jour, tous laboratoires confondus */
     public int appliquerAuxFacturesNonPayees(BigDecimal taux, String acteurEmail) {
@@ -35,7 +36,11 @@ public class CommissionFactures {
                  PreparedStatement requete = connexion.prepareStatement("UPDATE `" + schema + "`.facture"
                          + " SET taux_commission = ? WHERE statut NOT IN ('PAYEE', 'ANNULEE')")) {
                 requete.setBigDecimal(1, taux);
-                total += requete.executeUpdate();
+                int nombre = requete.executeUpdate();
+                total += nombre;
+                if (nombre > 0) {
+                    changementsDirects.signaler("FACTURES", schema, null, null);
+                }
             } catch (SQLException ex) {
                 log.error("Commission : factures de {} non mises à jour : {}", schema, ex.getMessage());
             }

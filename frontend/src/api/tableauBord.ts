@@ -39,7 +39,7 @@ export interface AlerteIntegration {
 
 export interface EtatService {
   nom: string;
-  etat: "OK" | "INDISPONIBLE" | "NON_CONFIGURE" | "DESACTIVE";
+  etat: "OK" | "INDISPONIBLE" | "NON_CONFIGURE" | "DESACTIVE" | "VERIFICATION";
 }
 
 export interface TableauBord {
@@ -53,10 +53,19 @@ export interface TableauBord {
   alertesIntegration: AlerteIntegration[];
   alertesN8n: string;
   services: EtatService[];
+  /** Heure du calcul côté serveur (ISO) : le tableau peut venir du cache pendant son recalcul. */
+  genereLe?: string | null;
 }
 
-export async function obtenirTableauBord(): Promise<TableauBord> {
-  const res = await apiClient.get<ApiResponse<TableauBord>>("/plateforme/tableau-de-bord");
+/**
+ * Le serveur rend tout de suite la dernière valeur calculée. `actualiser` (bouton « Actualiser ») demande
+ * un recalcul immédiat : il peut interroger tous les laboratoires, d'où un délai plus long.
+ */
+export async function obtenirTableauBord(actualiser = false): Promise<TableauBord> {
+  const res = await apiClient.get<ApiResponse<TableauBord>>("/plateforme/tableau-de-bord", {
+    params: actualiser ? { actualiser: true } : undefined,
+    timeout: 30_000,
+  });
   return res.data;
 }
 

@@ -18,4 +18,8 @@ public interface PanierRepository extends JpaRepository<Panier, Long> {
 
     @Query("SELECT CASE WHEN COUNT(lp) > 0 THEN true ELSE false END FROM LignePanier lp WHERE lp.essaiId = :essaiId")
     boolean existsByEssaiId(@Param("essaiId") Long essaiId);
+
+    /** Les identifiants d'essai sont propres à chaque laboratoire : le panier doit être du même laboratoire. */
+    @Query("SELECT CASE WHEN COUNT(lp) > 0 THEN true ELSE false END FROM LignePanier lp WHERE lp.essaiId = :essaiId AND lp.panier.laboratoireId = :laboratoireId")
+    boolean existsByEssaiIdEtLaboratoire(@Param("essaiId") Long essaiId, @Param("laboratoireId") Long laboratoireId);
 }

@@ -1,13 +1,16 @@
 import { Label, Select, Input } from "@/components/lab";
 import type { StatutFactureClient } from "@/api/facturesClient";
+
+/** Statut d'une facture, ou A_REGLER : toutes celles où il reste un montant dû. */
+export type FiltreFactureClient = StatutFactureClient | "A_REGLER";
 import { Search } from "lucide-react";
 
 interface FacturesClientFiltresProps {
-  statut: StatutFactureClient | "RETARD" | undefined;
+  statut: FiltreFactureClient | undefined;
   laboratoireId: number | undefined;
   recherche: string | undefined;
   laboratoires: { id: number; nom: string }[];
-  onStatutChange: (valeur: StatutFactureClient | "RETARD" | undefined) => void;
+  onStatutChange: (valeur: FiltreFactureClient | undefined) => void;
   onLaboratoireChange: (valeur: number | undefined) => void;
   onRechercheChange: (valeur: string | undefined) => void;
 }
@@ -74,13 +77,16 @@ export function FacturesClientFiltres({
           value={statut ?? ""}
           onChange={(e) => {
             const valeur = e.target.value;
-            onStatutChange(valeur === "" ? undefined : (valeur as StatutFactureClient | "RETARD"));
+            onStatutChange(valeur === "" ? undefined : (valeur as FiltreFactureClient));
           }}
         >
           <option value="">Tous les statuts</option>
+          <option value="A_REGLER">À régler</option>
           <option value="IMPAYEE">Impayée</option>
-          <option value="RETARD">En retard</option>
+          <option value="PARTIELLE">Payée en partie</option>
+          <option value="EN_RETARD">En retard</option>
           <option value="PAYEE">Payée</option>
+          <option value="ANNULEE">Annulée</option>
         </Select>
       </div>
     </div>

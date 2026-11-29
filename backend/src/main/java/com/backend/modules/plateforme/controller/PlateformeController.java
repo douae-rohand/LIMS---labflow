@@ -99,8 +99,9 @@ public class PlateformeController {
     @GetMapping("/tableau-de-bord")
     @PreAuthorize("hasRole('SUPER_ADMINISTRATEUR')")
     @Operation(summary = "Tableau de bord global, agrégats uniquement")
-    public ResponseEntity<ApiResponse<TableauBordDto>> tableauDeBord() {
-        return ResponseEntity.ok(ApiResponse.success(tableauBordService.obtenir()));
+    public ResponseEntity<ApiResponse<TableauBordDto>> tableauDeBord(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "false") boolean actualiser) {
+        return ResponseEntity.ok(ApiResponse.success(tableauBordService.obtenir(actualiser)));
     }
 
     @GetMapping("/laboratoires/{id}/historique")

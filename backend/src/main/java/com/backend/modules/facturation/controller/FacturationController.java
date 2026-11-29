@@ -22,6 +22,7 @@ public class FacturationController {
     private final FacturationService facturationService;
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('PERM_FACTURATION_CONSULTER', 'PERM_FACTURATION_PAYER')")
     public ResponseEntity<ApiResponse<FactureDto>> trouverParId(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(facturationService.trouverParId(id)));
     }

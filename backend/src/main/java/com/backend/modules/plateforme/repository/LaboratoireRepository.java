@@ -79,4 +79,26 @@ public interface LaboratoireRepository extends JpaRepository<Laboratoire, Long> 
     Page<Laboratoire> findByStatut(String statut, Pageable pageable);
 
     java.util.List<Laboratoire> findByStatutOrderByRaisonSocialeAsc(String statut);
+
+    /**
+     * Laboratoires proposés au public : actifs, avec un administrateur et un responsable actifs.
+     * Sans eux, une demande déposée ne pourrait être ni acceptée ni traitée.
+     */
+    @Query("""
+            SELECT l FROM Laboratoire l
+            WHERE l.statut = :statut
+              AND EXISTS (SELECT 1 FROM Utilisateur ua WHERE ua.laboratoire = l AND ua.actif = true AND ua.role.code = 'ADMINISTRATEUR')
+                  AND EXISTS (SELECT 1 FROM Utilisateur ur WHERE ur.laboratoire = l AND ur.actif = true AND ur.role.code = 'RESPONSABLE')
+            ORDER BY l.raisonSociale ASC
+            """)
+    java.util.List<Laboratoire> listerPubliables(@Param("statut") String statut);
+
+    /** Vrai si le laboratoire a un administrateur et un responsable actifs. */
+    @Query("""
+            SELECT COUNT(l) > 0 FROM Laboratoire l
+            WHERE l.id = :id
+              AND EXISTS (SELECT 1 FROM Utilisateur ua WHERE ua.laboratoire = l AND ua.actif = true AND ua.role.code = 'ADMINISTRATEUR')
+                  AND EXISTS (SELECT 1 FROM Utilisateur ur WHERE ur.laboratoire = l AND ur.actif = true AND ur.role.code = 'RESPONSABLE')
+            """)
+    boolean aPersonnelActif(@Param("id") Long id);
 }

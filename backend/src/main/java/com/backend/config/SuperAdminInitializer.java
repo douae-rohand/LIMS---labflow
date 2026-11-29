@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,9 +16,11 @@ import org.springframework.util.StringUtils;
 
 /**
  * Initialiseur idempotent du compte Super Administrateur initial.
+ * S'exécute avant le jeu de démonstration (DemoDataSeeder, ordre 100), qui le rattache à ses données.
  */
 @Slf4j
 @Component
+@Order(10)
 @RequiredArgsConstructor
 public class SuperAdminInitializer implements CommandLineRunner {
 

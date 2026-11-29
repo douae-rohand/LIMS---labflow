@@ -211,7 +211,12 @@ public interface LigneEssaiRepository extends JpaRepository<LigneEssai, Long> {
     @Query("SELECT COUNT(le) FROM LigneEssai le WHERE le.technicienId = :technicienId AND le.statut = 'EN_COURS'")
     long countEnCoursPourTechnicien(@Param("technicienId") Long technicienId);
 
-    @Query("SELECT COUNT(le) FROM LigneEssai le WHERE le.technicienId = :technicienId AND le.statut = 'ATTENTE_ECHANTILLON'")
+    /** Analyses affectées dont l'échantillon n'est pas encore reçu conforme (un échantillon conforme : « à démarrer »). */
+    @Query("""
+            SELECT COUNT(le) FROM LigneEssai le LEFT JOIN le.echantillon ech
+            WHERE le.technicienId = :technicienId AND le.statut = 'ATTENTE_ECHANTILLON'
+              AND (ech IS NULL OR ech.conformite IS NULL OR ech.conformite = false)
+            """)
     long countEnAttenteEchantillonPourTechnicien(@Param("technicienId") Long technicienId);
 
     /**

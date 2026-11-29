@@ -7,7 +7,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -21,22 +20,17 @@ public class EchantillonController {
     private final EchantillonService echantillonService;
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('PERM_DEMANDES_SUIVI')")
     public ResponseEntity<ApiResponse<EchantillonDto>> trouverParId(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(echantillonService.trouverParId(id)));
     }
 
     @GetMapping("/demande/{demandeId}")
+    @PreAuthorize("hasAuthority('PERM_DEMANDES_SUIVI')")
     public ResponseEntity<ApiResponse<Page<EchantillonDto>>> listerParDemande(
             @PathVariable Long demandeId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(ApiResponse.success(
                 echantillonService.listerParDemande(demandeId, PageRequest.of(page, size))));
-    }
-
-    @PostMapping
-    @PreAuthorize("hasAuthority('PERM_ECHANTILLONS_GERER')")
-    public ResponseEntity<ApiResponse<EchantillonDto>> enregistrer(@RequestBody EchantillonDto dto) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Échantillon enregistré", echantillonService.enregistrer(dto)));
     }
 }

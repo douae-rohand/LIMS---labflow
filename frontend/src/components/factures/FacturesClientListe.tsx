@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge, Skeleton } from "@/components/lab";
 import { formatMontant } from "@/components/panier/format";
-import { formatDateLocaleFr, echeanceDepassee } from "@/lib/dates";
+import { formatDateLocaleFr } from "@/lib/dates";
 import { messageErreurFactures, type FactureResumeClient } from "@/api/facturesClient";
 import { libelleStatutFacture, variantStatutFacture } from "./libelles";
 
@@ -78,7 +78,6 @@ export function FacturesClientListe({
 
           {!isLoading && !isError && factures !== undefined &&
             factures.map((facture) => {
-              const enRetard = facture.statut === "IMPAYEE" && echeanceDepassee(facture.dateEcheance);
               return (
                 <tr
                   key={`${facture.laboratoireId}-${facture.factureId}`}
@@ -119,11 +118,6 @@ export function FacturesClientListe({
                       <Badge variant={variantStatutFacture(facture.statut)} size="sm">
                         {libelleStatutFacture(facture.statut)}
                       </Badge>
-                      {enRetard ? (
-                        <Badge variant="outline" size="sm">
-                          En retard
-                        </Badge>
-                      ) : null}
                     </div>
                   </td>
                 </tr>

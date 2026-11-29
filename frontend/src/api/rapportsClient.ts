@@ -18,6 +18,8 @@ export interface RapportResumeClient {
   dateEmission: string | null;
   /** true si le rapport est signé et disponible au téléchargement. */
   telechargeable: boolean;
+  /** Version remplacée par une version corrigée (toujours consultable). */
+  remplace: boolean;
 }
 
 export interface RapportLigneClient {

@@ -45,7 +45,27 @@ public class RapportPdfService {
                                  String demandeTitre, String client, Instant dateEmission,
                                  List<LigneRapport> lignes, String signataire, Instant dateSignature,
                                  boolean projet, byte[] imageSignature,
-                                 List<AnalyseNonRealisee> nonRealisees) {
+                                 List<AnalyseNonRealisee> nonRealisees,
+                                 PatientRapport patient, List<EchantillonRapport> echantillons,
+                                 String mention) {
+
+        /** Sans mention particulière (version corrigée, copie recomposée…). */
+        public DonneesRapport(Laboratoire laboratoire, String numero, int version, String demandeReference,
+                              String demandeTitre, String client, Instant dateEmission,
+                              List<LigneRapport> lignes, String signataire, Instant dateSignature,
+                              boolean projet, byte[] imageSignature, List<AnalyseNonRealisee> nonRealisees,
+                              PatientRapport patient, List<EchantillonRapport> echantillons) {
+            this(laboratoire, numero, version, demandeReference, demandeTitre, client, dateEmission, lignes,
+                    signataire, dateSignature, projet, imageSignature, nonRealisees, patient, echantillons, null);
+        }
+    }
+
+    /** Identité du patient analysé (absente pour une demande d'entreprise sans patient). */
+    public record PatientRapport(String dossier, String nomComplet, java.time.LocalDate dateNaissance, String sexe) {
+    }
+
+    /** Échantillon sur lequel portent les résultats. */
+    public record EchantillonRapport(String reference, String nature, Instant dateReception, String etat) {
     }
 
     /** Analyse demandée mais non réalisée : le rapport est alors partiel (CDC M07). */
@@ -78,6 +98,9 @@ public class RapportPdfService {
             if (donnees.projet()) {
                 document.add(new Paragraph("PROJET — document non signé, sans valeur officielle", projet));
             }
+            if (donnees.mention() != null && !donnees.mention().isBlank()) {
+                document.add(new Paragraph(donnees.mention(), projet));
+            }
             boolean partiel = donnees.nonRealisees() != null && !donnees.nonRealisees().isEmpty();
             if (partiel) {
                 document.add(new Paragraph("RAPPORT PARTIEL — " + donnees.nonRealisees().size()
@@ -92,6 +115,45 @@ public class RapportPdfService {
             ligneInfo(infos, "Date d'émission", donnees.dateEmission() == null ? "—" : DATE.format(donnees.dateEmission()), gras, normal);
             document.add(infos);
             document.add(Chunk.NEWLINE);
+
+            PatientRapport patient = donnees.patient();
+            if (patient != null) {
+                document.add(titreSection("Patient", sousTitre));
+                PdfPTable identite = new PdfPTable(new float[]{1.2f, 3f});
+                identite.setWidthPercentage(100);
+                ligneInfo(identite, "Nom", texte(patient.nomComplet()), gras, normal);
+                ligneInfo(identite, "N° de dossier", texte(patient.dossier()), gras, normal);
+                ligneInfo(identite, "Date de naissance", naissance(patient.dateNaissance(), donnees.dateEmission()), gras, normal);
+                ligneInfo(identite, "Sexe", sexe(patient.sexe()), gras, normal);
+                document.add(identite);
+                document.add(Chunk.NEWLINE);
+            }
+
+            List<EchantillonRapport> echantillons = donnees.echantillons() == null ? List.of() : donnees.echantillons();
+            if (!echantillons.isEmpty()) {
+                document.add(titreSection("Échantillons analysés", sousTitre));
+                PdfPTable prelevements = new PdfPTable(new float[]{1.6f, 2.2f, 1.6f, 1.6f});
+                prelevements.setWidthPercentage(100);
+                Font entetesEch = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8, Color.WHITE);
+                for (String colonne : List.of("Référence", "Nature", "Reçu le", "État à la réception")) {
+                    PdfPCell cellule = new PdfPCell(new Phrase(colonne, entetesEch));
+                    cellule.setBackgroundColor(MARQUE);
+                    cellule.setPadding(5);
+                    prelevements.addCell(cellule);
+                }
+                Font cellulesEch = FontFactory.getFont(FontFactory.HELVETICA, 8, Color.BLACK);
+                for (EchantillonRapport echantillon : echantillons) {
+                    for (String valeur : List.of(texte(echantillon.reference()), texte(echantillon.nature()),
+                            echantillon.dateReception() == null ? "—" : DATE.format(echantillon.dateReception()),
+                            texte(echantillon.etat()))) {
+                        PdfPCell cellule = new PdfPCell(new Phrase(valeur, cellulesEch));
+                        cellule.setPadding(4);
+                        prelevements.addCell(cellule);
+                    }
+                }
+                document.add(prelevements);
+                document.add(Chunk.NEWLINE);
+            }
 
             PdfPTable tableau = new PdfPTable(new float[]{2.4f, 1.6f, 1.3f, 0.8f, 1.5f, 1.1f, 1.6f});
             tableau.setWidthPercentage(100);
@@ -116,7 +178,7 @@ public class RapportPdfService {
             document.add(Chunk.NEWLINE);
 
             if (partiel) {
-                document.add(new Paragraph("Analyses non réalisées", sousTitre));
+                document.add(titreSection("Analyses non réalisées", sousTitre));
                 PdfPTable absentes = new PdfPTable(new float[]{2f, 4f});
                 absentes.setWidthPercentage(100);
                 for (String colonne : List.of("Analyse", "Motif")) {
@@ -187,6 +249,35 @@ public class RapportPdfService {
         droite.setPadding(3);
         table.addCell(gauche);
         table.addCell(droite);
+    }
+
+    /** Titre de section séparé du tableau qui suit. */
+    private static Paragraph titreSection(String libelle, Font police) {
+        Paragraph titre = new Paragraph(libelle, police);
+        titre.setSpacingAfter(5);
+        return titre;
+    }
+
+    /** Date de naissance et âge à la date du rapport. */
+    static String naissance(java.time.LocalDate date, Instant reference) {
+        if (date == null) {
+            return "—";
+        }
+        java.time.LocalDate jour = (reference == null ? Instant.now() : reference)
+                .atZone(ZoneId.of("Africa/Casablanca")).toLocalDate();
+        int age = java.time.Period.between(date, jour).getYears();
+        return date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " (" + age + " an" + (age > 1 ? "s" : "") + ")";
+    }
+
+    static String sexe(String valeur) {
+        if (valeur == null || valeur.isBlank()) {
+            return "—";
+        }
+        return switch (valeur.trim().toUpperCase(Locale.ROOT)) {
+            case "M", "H", "HOMME", "MASCULIN" -> "Masculin";
+            case "F", "FEMME", "FEMININ", "FÉMININ" -> "Féminin";
+            default -> valeur.trim();
+        };
     }
 
     private static String texte(String valeur) {

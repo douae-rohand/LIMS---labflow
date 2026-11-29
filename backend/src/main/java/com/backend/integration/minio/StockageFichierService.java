@@ -83,6 +83,18 @@ public class StockageFichierService {
         }
     }
 
+    /**
+     * Sonde du tableau de bord : le dossier de stockage local existe et accepte l'écriture.
+     * Lecture seule, aucun fichier n'est créé.
+     */
+    public String sonder() {
+        try {
+            return racine != null && Files.isDirectory(racine) && Files.isWritable(racine) ? "OK" : "INDISPONIBLE";
+        } catch (SecurityException ex) {
+            return "INDISPONIBLE";
+        }
+    }
+
     public String genererUrlPresignee(String objectName, int expirationMinutes) {
         return endpoint + "/" + defaultBucket + "/" + objectName + "?ttl=" + expirationMinutes;
     }

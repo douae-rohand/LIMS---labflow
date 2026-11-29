@@ -6,7 +6,6 @@ import com.backend.modules.planification.dto.LigneTravailDto;
 import com.backend.modules.planification.dto.PlanificationDto;
 import com.backend.modules.planification.dto.SuiviResponsableDto;
 import com.backend.modules.planification.dto.TechnicienChargeDto;
-import com.backend.modules.planification.entity.StatutPlanification;
 import com.backend.modules.planification.service.PlanificationService;
 import com.backend.modules.planification.service.SuiviResponsableService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,13 +26,16 @@ public class PlanificationController {
 
     private final PlanificationService planificationService;
     private final SuiviResponsableService suiviResponsableService;
+    private final com.backend.modules.planification.service.AnalyseNonRealisableService analyseNonRealisableService;
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('PERM_PLANIFICATION_STATUT')")
     public ResponseEntity<ApiResponse<PlanificationDto>> trouverParId(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(planificationService.trouverParId(id)));
     }
 
     @GetMapping("/demande/{demandeId}")
+    @PreAuthorize("hasAuthority('PERM_PLANIFICATION_STATUT')")
     public ResponseEntity<ApiResponse<List<PlanificationDto>>> listerParDemande(@PathVariable Long demandeId) {
         return ResponseEntity.ok(ApiResponse.success(planificationService.listerParDemande(demandeId)));
     }
@@ -59,18 +61,20 @@ public class PlanificationController {
         return ResponseEntity.ok(ApiResponse.success("Analyses affectées", planificationService.affecter(request)));
     }
 
+    @PostMapping("/analyses/{id}/non-realisable")
+    @PreAuthorize("hasAuthority('PERM_PLANIFICATION_GERER')")
+    @Operation(summary = "Clore une analyse non démarrée dont l'échantillon manque ou est non conforme")
+    public ResponseEntity<ApiResponse<Void>> nonRealisable(
+            @PathVariable Long id,
+            @Valid @RequestBody com.backend.modules.planification.dto.NonRealisableResponsableRequest request) {
+        analyseNonRealisableService.declarer(id, request.motif());
+        return ResponseEntity.ok(ApiResponse.success("Analyse déclarée non réalisable", null));
+    }
+
     @GetMapping("/suivi")
     @PreAuthorize("hasAuthority('PERM_PLANIFICATION_GERER')")
     @Operation(summary = "Tableau de suivi du responsable : charge et retards")
     public ResponseEntity<ApiResponse<SuiviResponsableDto>> suivi() {
         return ResponseEntity.ok(ApiResponse.success(suiviResponsableService.suivi()));
-    }
-
-    @PatchMapping("/{id}/statut")
-    @PreAuthorize("hasAuthority('PERM_PLANIFICATION_STATUT')")
-    public ResponseEntity<ApiResponse<PlanificationDto>> changerStatut(
-            @PathVariable Long id, @RequestParam StatutPlanification statut) {
-        return ResponseEntity.ok(ApiResponse.success("Statut mis à jour",
-                planificationService.changerStatut(id, statut)));
     }
 }

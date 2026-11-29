@@ -135,7 +135,7 @@ export function TableauBordClient() {
           icon={Receipt}
           variant="error"
           to="/app/factures"
-          search={{ statut: "IMPAYEE" }}
+          search={{ statut: "A_REGLER" }}
           hideValue={synthese?.facturesImpayees === 0}
         />
       </div>
@@ -425,7 +425,7 @@ function ActionsCard({
           {facturesImpayees > 0 && (
             <Link
               to="/app/factures"
-              search={{ statut: "IMPAYEE" }}
+              search={{ statut: "A_REGLER" }}
               className="group flex items-center gap-3 rounded-2xl bg-rose-50 p-3 transition-all hover:bg-rose-100 hover:shadow-sm"
             >
               <div className="rounded-xl bg-rose-500/10 p-2 text-rose-600 group-hover:bg-rose-500/20">

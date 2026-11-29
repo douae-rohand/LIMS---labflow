@@ -22,6 +22,7 @@ public class TenantDataSourceRegistry {
     private final String username;
     private final String password;
     private final String driverClassName;
+    private final ReglagesPool reglages;
     private final ConcurrentHashMap<String, DataSource> cache = new ConcurrentHashMap<>();
 
     public TenantDataSourceRegistry(
@@ -30,6 +31,17 @@ public class TenantDataSourceRegistry {
             String username,
             String password,
             String driverClassName) {
+        this(centralDataSource, centralUrl, username, password, driverClassName, ReglagesPool.PAR_DEFAUT);
+    }
+
+    public TenantDataSourceRegistry(
+            DataSource centralDataSource,
+            String centralUrl,
+            String username,
+            String password,
+            String driverClassName,
+            ReglagesPool reglages) {
+        this.reglages = reglages == null ? ReglagesPool.PAR_DEFAUT : reglages;
         this.centralDataSource = centralDataSource;
         this.centralUrl = centralUrl;
         this.username = username;
@@ -103,12 +115,25 @@ public class TenantDataSourceRegistry {
 
     private DataSource creerDataSource(String nomSchema) {
         log.info("Ouverture de la DataSource tenant {}", nomSchema);
-        return DataSourceBuilder.create()
+        com.zaxxer.hikari.HikariDataSource pool = DataSourceBuilder.create()
+                .type(com.zaxxer.hikari.HikariDataSource.class)
                 .url(urlPourSchema(nomSchema))
                 .username(username)
                 .password(password)
                 .driverClassName(driverClassName)
                 .build();
+        // Sans ces réglages, Hikari garde 10 connexions ouvertes par laboratoire.
+        pool.setPoolName("lims-" + nomSchema);
+        pool.setMaximumPoolSize(reglages.maximum());
+        pool.setMinimumIdle(Math.min(reglages.minimumInactif(), reglages.maximum()));
+        pool.setConnectionTimeout(reglages.delaiConnexionMs());
+        pool.setIdleTimeout(reglages.delaiInactiviteMs());
+        return pool;
+    }
+
+    /** Taille et délais du pool de connexions de chaque laboratoire. */
+    public record ReglagesPool(int maximum, int minimumInactif, long delaiConnexionMs, long delaiInactiviteMs) {
+        public static final ReglagesPool PAR_DEFAUT = new ReglagesPool(10, 0, 30_000, 120_000);
     }
 
     static String remplacerBase(String jdbcUrl, String nomSchema) {

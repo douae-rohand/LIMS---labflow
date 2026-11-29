@@ -38,7 +38,7 @@ function Entete({ ligne }: { ligne: DetailDto }) {
 
       <div className="flex flex-wrap items-center gap-2">
         <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold", classeStatutEssai(ligne.statut))}>
-          {libelleStatutEssai(ligne.statut)}
+          {libelleStatutEssai(ligne.statut, ligne)}
         </span>
         {ligne.enRetard && (
           <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">

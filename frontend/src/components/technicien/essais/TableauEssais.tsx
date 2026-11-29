@@ -45,7 +45,7 @@ function LigneTableau({ essai }: { essai: LigneEssaiTechnicienDto }) {
             classeStatutEssai(essai.statut),
           )}
         >
-          {libelleStatutEssai(essai.statut)}
+          {libelleStatutEssai(essai.statut, essai)}
         </span>
       </td>
       <td className="px-4 py-3 text-sm text-muted-foreground">

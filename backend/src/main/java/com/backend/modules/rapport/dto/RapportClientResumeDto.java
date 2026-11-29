@@ -31,4 +31,7 @@ public class RapportClientResumeDto {
 
     /** Toujours {@code false} : aucun stockage PDF (MinIO/OpenPDF hors périmètre). */
     private boolean telechargeable;
+
+    /** Version remplacée par une version corrigée (toujours consultable). */
+    private boolean remplace;
 }

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { STATUTS_FACTURE } from "@/lib/statuts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { FileText, Plus } from "lucide-react";
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/app/facturation/")({
   head: () => ({ meta: [{ title: "Facturation — LabFlow LIMS" }] }),
   validateSearch: (search: Record<string, unknown>): FacturationSearch => {
     const page = parsePositiveInt(search["page"], 1, 10_000) ?? 1;
-    const statutsFacture: StatutFactureAdmin[] = ["EMISE", "PAYEE", "EN_RETARD", "IMPAYEE"];
+    const statutsFacture: StatutFactureAdmin[] = STATUTS_FACTURE;
     const statut = typeof search["statut"] === "string" && statutsFacture.includes(search["statut"] as StatutFactureAdmin)
       ? search["statut"] as StatutFactureAdmin
       : undefined;

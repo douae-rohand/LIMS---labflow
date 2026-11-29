@@ -1,3 +1,4 @@
+import { LIBELLE_STATUT_ANALYSE, libelleAnalyse } from "@/lib/statuts";
 import { LIBELLE_STATUT_DEMANDE } from "@/api/demandes";
 import type { HistoriqueEntree } from "@/api/demandesClient";
 
@@ -11,16 +12,10 @@ import type { HistoriqueEntree } from "@/api/demandesClient";
  * `StatutEssai` (ATTENTE_ECHANTILLON, EN_COURS, TERMINE, NON_REALISABLE)
  * sont couvertes ; `null` correspond à une ligne non encore traitée.
  */
-export const LIBELLE_STATUT_ESSAI: Record<string, string> = {
-  ATTENTE_ECHANTILLON: "En attente d'échantillon",
-  EN_COURS: "En cours",
-  TERMINE: "Terminé",
-  NON_REALISABLE: "Non réalisable",
-};
+export const LIBELLE_STATUT_ESSAI = LIBELLE_STATUT_ANALYSE;
 
 export function libelleStatutEssai(statut: string | null | undefined): string {
-  if (statut == null || statut === "") return "En attente";
-  return LIBELLE_STATUT_ESSAI[statut] ?? statut;
+  return libelleAnalyse(statut);
 }
 
 export function libelleConformite(conformite: boolean | null | undefined): string {
@@ -34,7 +29,19 @@ export const LIBELLE_ACTION_AUDIT: Record<string, string> = {
   ANNULATION_DEMANDE: "Annulation de la demande",
   ACCEPTATION_DEMANDE: "Acceptation par le laboratoire",
   REFUS_DEMANDE: "Refus par le laboratoire",
+  ANNULATION_AUTOMATIQUE_DEMANDE: "Annulation automatique (aucun échantillon reçu sous 48 h)",
+  REFUS_AUTOMATIQUE_DEMANDE: "Annulation automatique (aucun échantillon reçu sous 48 h)",
+  DEMANDE_ANNULEE_NON_REALISABLE: "Annulation : aucune analyse réalisable",
 };
+
+/** Actions qui arrêtent une demande (annulation ou refus). */
+const ACTIONS_ARRET = new Set([
+  "ANNULATION_DEMANDE",
+  "REFUS_DEMANDE",
+  "ANNULATION_AUTOMATIQUE_DEMANDE",
+  "REFUS_AUTOMATIQUE_DEMANDE",
+  "DEMANDE_ANNULEE_NON_REALISABLE",
+]);
 
 export function libelleAction(action: string | null | undefined): string {
   if (action == null || action === "") return "Action";
@@ -61,8 +68,6 @@ export function formatDate(valeur: string | null | undefined): string {
  * ou si sa date n'est pas renseignée.
  */
 export function dateArretDemande(historique: HistoriqueEntree[]): string | null {
-  const entree = historique.find(
-    (item) => item.action === "ANNULATION_DEMANDE" || item.action === "REFUS_DEMANDE",
-  );
+  const entree = historique.find((item) => item.action != null && ACTIONS_ARRET.has(item.action));
   return entree?.dateAction ?? null;
 }

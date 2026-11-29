@@ -20,6 +20,7 @@ public class UtilisateurDetailsService implements UserDetailsService {
 
     private final UtilisateurRepository utilisateurRepository;
     private final AutorisationService autorisationService;
+    private final com.backend.modules.auth.security.ComptesDemo comptesDemo;
 
     @Override
     @Transactional(readOnly = true)
@@ -27,10 +28,16 @@ public class UtilisateurDetailsService implements UserDetailsService {
         Utilisateur utilisateur = utilisateurRepository.findByEmailWithRoleAndLaboratoire(email)
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "Utilisateur introuvable avec l'email : " + email));
-        return versPrincipal(utilisateur, autorisationService.effectives(utilisateur.getId(), utilisateur.getRole().getCode()));
+        // Compte de démo bloqué : traité comme désactivé (connexion, jetons et temps réel refusés).
+        boolean actif = utilisateur.isActif() && !comptesDemo.bloque(utilisateur.getMotDePasseHash());
+        return versPrincipal(utilisateur, autorisationService.effectives(utilisateur.getId(), utilisateur.getRole().getCode()), actif);
     }
 
     public static UtilisateurPrincipal versPrincipal(Utilisateur utilisateur, java.util.Set<String> permissions) {
+        return versPrincipal(utilisateur, permissions, utilisateur.isActif());
+    }
+
+    public static UtilisateurPrincipal versPrincipal(Utilisateur utilisateur, java.util.Set<String> permissions, boolean actif) {
         RoleUtilisateur role = RoleUtilisateur.valueOf(utilisateur.getRole().getCode());
         Long laboratoireId = utilisateur.getLaboratoire() == null ? null : utilisateur.getLaboratoire().getId();
         String nomSchema = utilisateur.getLaboratoire() == null ? null : utilisateur.getLaboratoire().getNomSchema();
@@ -44,7 +51,7 @@ public class UtilisateurDetailsService implements UserDetailsService {
                 .laboratoireId(laboratoireId)
                 .nomSchema(nomSchema)
                 .statutLaboratoire(statutLaboratoire)
-                .actif(utilisateur.isActif())
+                .actif(actif)
                 .mustChangePassword(utilisateur.isMustChangePassword())
                 .doubleAuthentification(utilisateur.isDoubleAuthentification())
                 .permissions(permissions == null ? java.util.Set.of() : permissions)

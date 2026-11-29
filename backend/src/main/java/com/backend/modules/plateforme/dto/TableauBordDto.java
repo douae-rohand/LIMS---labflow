@@ -12,7 +12,9 @@ public record TableauBordDto(
         List<PointSerie> domaines,
         List<AlerteIntegration> alertesIntegration,
         String alertesN8n,
-        List<EtatService> services
+        List<EtatService> services,
+        /** Heure du calcul : le tableau peut être servi depuis le cache pendant son recalcul. */
+        java.time.Instant genereLe
 ) {
     public record PointSerie(String cle, long nombre) {}
 

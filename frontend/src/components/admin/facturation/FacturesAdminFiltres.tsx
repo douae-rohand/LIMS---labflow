@@ -2,7 +2,9 @@ import { RotateCcw, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Input, Label, Select } from "@/components/lab";
 
-export type StatutFactureAdmin = "EMISE" | "PAYEE" | "EN_RETARD" | "IMPAYEE" | "ANNULEE";
+export type { StatutFacture as StatutFactureAdmin } from "@/lib/statuts";
+import type { StatutFacture as StatutFactureAdmin } from "@/lib/statuts";
+import { LIBELLE_STATUT_FACTURE, STATUTS_FACTURE } from "@/lib/statuts";
 
 interface FacturesAdminFiltresProps {
   recherche: string;
@@ -66,10 +68,9 @@ export function FacturesAdminFiltres({
           )}
         >
           <option value="">Tous les statuts</option>
-          <option value="EMISE">Émise</option>
-          <option value="PAYEE">Payée</option>
-          <option value="EN_RETARD">En retard</option>
-          <option value="IMPAYEE">Impayée</option>
+          {STATUTS_FACTURE.map((s) => (
+            <option key={s} value={s}>{LIBELLE_STATUT_FACTURE[s]}</option>
+          ))}
         </Select>
       </div>
       {filtreActif && (

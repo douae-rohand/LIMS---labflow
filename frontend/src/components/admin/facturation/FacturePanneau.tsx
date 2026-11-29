@@ -11,6 +11,7 @@ import { Button, Skeleton } from "@/components/lab";
 import { getFacture, messageErreurFacturesAdmin, telechargerAvoirPdf, telechargerFacturePdf } from "@/api/facturesAdmin";
 import { formatMontant } from "@/components/panier/format";
 import { EnregistrerPaiementDialog } from "./EnregistrerPaiementDialog";
+import { classeStatutFacture, libelleStatutFacture } from "@/lib/statuts";
 
 interface FacturePanneauProps {
   factureId: number | null;
@@ -18,13 +19,6 @@ interface FacturePanneauProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const LIBELLES_STATUT: Record<string, string> = {
-  EMISE: "Émise",
-  PAYEE: "Payée",
-  EN_RETARD: "En retard",
-  IMPAYEE: "Impayée",
-  ANNULEE: "Annulée (avoir)",
-};
 
 export function FacturePanneau({
   factureId,
@@ -73,16 +67,8 @@ export function FacturePanneau({
           {facture && (
             <>
               <div className="flex items-center justify-between gap-3">
-                <span className={`rounded-full px-3 py-1 text-sm font-semibold ${
-                  facture.statut === "PAYEE"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : facture.statut === "ANNULEE"
-                      ? "bg-slate-200 text-slate-700"
-                    : facture.statut === "EN_RETARD"
-                      ? "bg-rose-100 text-rose-800"
-                      : "bg-amber-100 text-amber-800"
-                }`}>
-                  {LIBELLES_STATUT[facture.statut] ?? facture.statut}
+                <span className={`rounded-full px-3 py-1 text-sm font-semibold ${classeStatutFacture(facture.statut)}`}>
+                  {libelleStatutFacture(facture.statut)}
                 </span>
                 <span className="text-sm font-semibold text-ink-900">
                   Total : {formatMontant(facture.montantHt)}
@@ -129,7 +115,7 @@ export function FacturePanneau({
               <section className="rounded-2xl border border-brand-900/10 bg-white p-4">
                 <h2 className="mb-3 flex items-center gap-2 font-semibold text-brand-900">
                   <FileText className="size-4" aria-hidden="true" />
-                  Facture · {LIBELLES_STATUT[facture.statut] ?? facture.statut}
+                  Facture · {libelleStatutFacture(facture.statut)}
                 </h2>
                 <dl className="grid gap-3 text-sm sm:grid-cols-2">
                   <div><dt className="text-muted-foreground">Date d&apos;émission</dt><dd className="mt-1">{facture.dateFacture}</dd></div>

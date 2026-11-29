@@ -6,17 +6,17 @@ import { BandeauLaboratoiresIndisponibles } from "@/components/client/BandeauLab
 import { PaginationLocale } from "@/components/client/PaginationLocale";
 import { FacturesClientFiltres } from "@/components/factures/FacturesClientFiltres";
 import { FacturesClientListe } from "@/components/factures/FacturesClientListe";
-import type { StatutFactureClient } from "@/api/facturesClient";
+import type { FiltreFactureClient } from "@/components/factures/FacturesClientFiltres";
+import { STATUTS_FACTURE, factureARegler } from "@/lib/statuts";
 import { useFacturesClient } from "@/hooks/useFacturesClient";
 import { useLaboratoiresClient } from "@/hooks/useLaboratoiresClient";
-import { echeanceDepassee } from "@/lib/dates";
 
 const PAGE_SIZE = 10;
 const MAX_PAGE = 10_000;
 
 /** `page` reste optionnelle pour que les liens sans pagination restent valides. */
 export interface MesFacturesSearch {
-  statut?: StatutFactureClient | "RETARD" | undefined;
+  statut?: FiltreFactureClient | undefined;
   laboratoireId?: number | undefined;
   recherche?: string | undefined;
   page?: number | undefined;
@@ -36,10 +36,10 @@ function parseId(valeur: unknown): number | undefined {
 }
 
 /** Valeurs invalides ignorées : `statut` inconnu → aucun filtre. */
-function parseStatut(valeur: unknown): StatutFactureClient | "RETARD" | undefined {
-  return valeur === "IMPAYEE" || valeur === "PAYEE" || valeur === "RETARD"
-    ? (valeur as StatutFactureClient | "RETARD")
-    : undefined;
+function parseStatut(valeur: unknown): FiltreFactureClient | undefined {
+  if (valeur === "RETARD") return "EN_RETARD"; // anciens liens
+  if (valeur === "A_REGLER") return "A_REGLER";
+  return STATUTS_FACTURE.find((s) => s === valeur);
 }
 
 export const Route = createFileRoute("/app/factures/")({
@@ -71,10 +71,8 @@ function MesFacturesPage() {
   const filtrees = useMemo(() => {
     let result = factures;
 
-    if (search.statut === "RETARD") {
-      result = result.filter(
-        (f) => f.statut === "IMPAYEE" && echeanceDepassee(f.dateEcheance)
-      );
+    if (search.statut === "A_REGLER") {
+      result = result.filter((f) => factureARegler(f.statut));
     } else if (search.statut !== undefined) {
       result = result.filter((f) => f.statut === search.statut);
     }
