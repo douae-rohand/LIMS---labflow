@@ -455,3 +455,67 @@
   text-overflow: ellipsis;
   box-shadow: var(--shadow-soft);
 }
+
+/*
+ * Tableaux larges en cartes sur mobile (classe et data-label posés par lib/tableauxMobiles.ts).
+ * Une carte par ligne, chaque valeur précédée du titre de sa colonne.
+ */
+@media (max-width: 767px) {
+  table.cartes-mobile {
+    min-width: 0 !important;
+    width: 100%;
+    border-collapse: separate;
+  }
+  table.cartes-mobile thead {
+    display: none;
+  }
+  table.cartes-mobile,
+  table.cartes-mobile tbody,
+  table.cartes-mobile tfoot,
+  table.cartes-mobile tr,
+  table.cartes-mobile td,
+  table.cartes-mobile th[scope="row"] {
+    display: block;
+    width: 100%;
+  }
+  table.cartes-mobile tr {
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-brand-900, #1b4e52) 12%, transparent);
+    border-radius: 1rem;
+    background: var(--color-card, #fff);
+  }
+  table.cartes-mobile tr:last-child {
+    margin-bottom: 0;
+  }
+  table.cartes-mobile td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0 !important;
+    border: 0 !important;
+    text-align: right;
+    white-space: normal !important;
+    min-width: 0;
+  }
+  table.cartes-mobile td > * {
+    min-width: 0;
+  }
+  table.cartes-mobile td::before {
+    content: attr(data-label);
+    flex: 0 0 38%;
+    max-width: 38%;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground, #5a6468);
+  }
+  table.cartes-mobile td[data-label=""] {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  table.cartes-mobile td[data-label=""]::before {
+    display: none;
+  }
+}

@@ -1,4 +1,5 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { causeErreur } from "@/lib/erreurs";
 import { getSession } from "@/api/session";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -99,7 +100,7 @@ function NouvelUtilisateurPage() {
       setSuccessEmail(values.email);
     } catch (e) {
       form.setError("root", {
-        message: e instanceof ApiError ? e.message : "Une erreur est survenue.",
+        message: causeErreur(e),
       });
     }
   };

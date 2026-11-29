@@ -1,4 +1,5 @@
 import { useController, type UseFormReturn } from "react-hook-form";
+import { causeErreur } from "@/lib/erreurs";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/lab";
 import { messageErreurApi, type RoleEmploye } from "@/api/employes";
@@ -137,7 +138,7 @@ export function EmployeCreationRole({
       {erreurCreation !== undefined && erreurCreation !== null && (
         <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-900">
           <AlertCircle className="size-4 shrink-0 text-rose-700" aria-hidden="true" />
-          <span>Une erreur est survenue lors de l'enregistrement de l'employé.</span>
+          <span>{causeErreur(erreurCreation, "L'enregistrement de l'employé a échoué.")}</span>
         </div>
       )}
       <div className="flex items-center justify-between border-t border-brand-900/10 pt-4">

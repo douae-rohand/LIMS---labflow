@@ -95,7 +95,7 @@ export function messageErreurApi(error: unknown): string {
     }
     // Erreur réseau (pas de réponse HTTP du serveur, status 0 ou message réseau axios)
     if (error.status === 0 || error.message === "Network Error") {
-      return "Serveur indisponible.";
+      return error.message;
     }
     if (
       error.status === 400 &&

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { causeErreur } from "@/lib/erreurs";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -78,7 +79,7 @@ export function RenvoyerLienActivation({ emailInitial }: RenvoyerLienActivationP
         setCooldown(60);
       } else {
         setEtat("erreur");
-        setMessage("Serveur indisponible. Réessayez.");
+        setMessage(causeErreur(err));
       }
     }
   };

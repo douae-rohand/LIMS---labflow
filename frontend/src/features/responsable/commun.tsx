@@ -2,7 +2,7 @@ import { ChevronDown, RefreshCw, Search, X, type LucideIcon } from "lucide-react
 import type { ReactNode } from "react";
 import { Badge, Button } from "@/components/lab";
 import { ApiError } from "@/api/axios";
-import { libelleNonDemarree } from "@/lib/statutAnalyse";
+import { libelleAnalyse, libelleNonDemarree } from "@/lib/statuts";
 import { useTempsReel } from "@/features/shell/TempsReel";
 import type { AnalyseTravail, EtatValidation, StatutAnalyse } from "@/api/responsable";
 
@@ -46,15 +46,10 @@ export function messageErreur(erreur: unknown, defaut: string): string {
   if (erreur instanceof ApiError) {
     return erreur.message.replace(/^\[[A-Z0-9_]+\]\s*/, "") || defaut;
   }
+  if (erreur instanceof Error && erreur.message && erreur.message !== "Network Error") return erreur.message;
   return defaut;
 }
 
-const LIBELLES_STATUT: Record<StatutAnalyse, string> = {
-  ATTENTE_ECHANTILLON: "En attente d'échantillon",
-  EN_COURS: "En cours",
-  TERMINE: "Résultat saisi",
-  NON_REALISABLE: "Non réalisable",
-};
 
 /** Analyse pas encore démarrée : le backend garde ATTENTE_ECHANTILLON même une fois l'échantillon reçu. */
 function nonDemarree(analyse: AnalyseTravail): boolean {
@@ -69,7 +64,7 @@ export function bloqueeParEchantillon(analyse: AnalyseTravail): boolean {
 function libelleStatut(analyse: AnalyseTravail): string {
   return nonDemarree(analyse)
     ? libelleNonDemarree(analyse.etatEchantillon, analyse.technicienId != null)
-    : LIBELLES_STATUT[analyse.statut];
+    : libelleAnalyse(analyse.statut, { resultatSaisi: !!analyse.valeur?.trim() });
 }
 
 export function BadgeStatutAnalyse({ analyse }: { analyse: AnalyseTravail }) {

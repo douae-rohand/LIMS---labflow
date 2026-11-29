@@ -1,4 +1,5 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { causeErreur } from "@/lib/erreurs";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -213,9 +214,9 @@ function ChangerMotDePassePage() {
       if (err instanceof ApiError && err.status === 400) {
         setError("root", { message: err.message });
       } else if (err instanceof ApiError && (err.status === 0 || err.status === 503)) {
-        setError("root", { message: "Serveur indisponible, réessayez." });
+        setError("root", { message: causeErreur(err) });
       } else {
-        setError("root", { message: "Une erreur est survenue. Veuillez réessayer." });
+        setError("root", { message: causeErreur(err) });
       }
     }
   };

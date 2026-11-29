@@ -82,7 +82,7 @@ export interface SerieMensuelleDto {
 }
 
 export interface ListerFacturesParams {
-  statut?: "EMISE" | "PAYEE" | "EN_RETARD" | "IMPAYEE" | "ANNULEE" | undefined;
+  statut?: import("@/lib/statuts").StatutFacture | undefined;
   debut?: string | undefined;
   fin?: string | undefined;
   clientId?: number | undefined;
@@ -98,7 +98,7 @@ export function messageErreurFacturesAdmin(error: unknown): string {
     if (error.status === 429) return "Trop de tentatives, réessayez dans un instant.";
     if (error.status === 403) return "Accès refusé.";
     if (error.status === 404) return "Facture introuvable.";
-    if (error.status === 0 || error.message === "Network Error") return "Serveur indisponible.";
+    if (error.status === 0 || error.message === "Network Error") return error.message;
     if (error.status === 400) return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();
     if (typeof error.message === "string" && error.message.trim().length > 0) {
       return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();

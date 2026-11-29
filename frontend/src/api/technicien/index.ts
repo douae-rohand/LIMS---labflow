@@ -91,7 +91,7 @@ export function messageErreurTechnicien(error: unknown): string {
       return "Cet essai n'existe pas ou ne vous est pas attribué.";
     }
     if (error.status === 0 || error.message === "Network Error") {
-      return "Serveur indisponible. Vérifiez votre connexion.";
+      return error.message;
     }
     if (error.code !== undefined && MESSAGES_ERREUR[error.code] !== undefined) {
       return MESSAGES_ERREUR[error.code]!;
