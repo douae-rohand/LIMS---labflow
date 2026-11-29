@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { CalendarClock, UserCheck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarClock, Layers, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge, Button, Input, Label, Textarea } from "@/components/lab";
 import { Container } from "@/components/layout/Container";
 import {
   affecterAnalyses,
+  declarerNonRealisable,
   listerAnalyses,
   listerTechniciens,
   type AnalyseTravail,
@@ -40,8 +41,7 @@ function blocage(analyse: AnalyseTravail): string | null {
       ? "Échantillon non conforme"
       : "Échantillon non reçu";
   }
-  if (analyse.etatPaiement !== "PARTIELLE" && analyse.etatPaiement !== "PAYEE")
-    return "Aucun paiement";
+  if (analyse.etatPaiement !== "PARTIELLE" && analyse.etatPaiement !== "PAYEE") return "Aucun paiement";
   return null;
 }
 
@@ -99,13 +99,19 @@ export function PagePlanification({
   const [domaine, setDomaine] = useState("");
   const [technicien, setTechnicien] = useState("");
   const [pretes, setPretes] = useState(true);
+  const [aClore, setAClore] = useState<AnalyseTravail | null>(null);
 
   const analyses = useQuery({
     queryKey: ["responsable-analyses", filtre],
     queryFn: () => listerAnalyses(filtre),
   });
   useEffect(() => setSelection([]), [filtre, domaine, technicien]);
-  useEffect(() => setTechnicien(""), [filtre]);
+  // Technicien à filtrer après un changement d'onglet (clic sur sa charge depuis « À affecter »).
+  const technicienAttendu = useRef("");
+  useEffect(() => {
+    setTechnicien(technicienAttendu.current);
+    technicienAttendu.current = "";
+  }, [filtre]);
 
   const domaines = useMemo(() => {
     const parCode = new Map<string, string>();
@@ -149,6 +155,21 @@ export function PagePlanification({
   const choisies = (analyses.data ?? []).filter((analyse) => selection.includes(analyse.id));
   const affectable = (analyse: AnalyseTravail) => blocage(analyse) === null;
   const selectionReaffectation = choisies.some((analyse) => analyse.technicienId != null);
+  // Charge de chaque technicien, visible avant de choisir les analyses à confier.
+  const charges = useQuery({ queryKey: ["responsable-techniciens"], queryFn: listerTechniciens });
+  // Affectation groupée : analyses prêtes d'un même domaine, toutes demandes confondues.
+  const parDomaine = useMemo(() => {
+    if (filtre !== "A_AFFECTER") return [];
+    const groupesDomaine = new Map<string, { libelle: string; ids: number[] }>();
+    for (const analyse of groupes.flat()) {
+      if (!affectable(analyse) || !analyse.domaineCode) continue;
+      const g = groupesDomaine.get(analyse.domaineCode) ?? { libelle: analyse.domaineLibelle ?? analyse.domaineCode, ids: [] };
+      g.ids.push(analyse.id);
+      groupesDomaine.set(analyse.domaineCode, g);
+    }
+    return [...groupesDomaine.entries()].sort((x, y) => y[1].ids.length - x[1].ids.length);
+  }, [groupes, filtre]);
+  const domainesSelection = new Set(choisies.map((analyse) => analyse.domaineCode ?? ""));
   const basculer = (id: number, coche: boolean) =>
     setSelection((courant) =>
       coche ? [...new Set([...courant, id])] : courant.filter((element) => element !== id),
@@ -247,6 +268,76 @@ export function PagePlanification({
           {selection.length > 0 ? ` (${selection.length})` : ""}
         </Button>
       </BarreFiltres>
+
+      {(charges.data?.length ?? 0) > 0 && (
+        <section aria-label="Charge des techniciens" className="mb-4 rounded-2xl border border-brand-900/10 bg-card p-3">
+          <p className="mb-2 text-xs font-semibold text-muted-foreground">Charge actuelle des techniciens</p>
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {[...(charges.data ?? [])]
+              .sort((x, y) => x.aFaire + x.enCours - (y.aFaire + y.enCours))
+              .map((t) => {
+                const charge = t.aFaire + t.enCours;
+                return (
+                  <li key={t.id} className="shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (filtre === "A_AFFECTER") {
+                          technicienAttendu.current = String(t.id);
+                          onFiltre("AFFECTEES");
+                        } else {
+                          setTechnicien(String(t.id));
+                        }
+                      }}
+                      title="Voir les analyses confiées à ce technicien"
+                      className="flex min-w-44 flex-col rounded-xl border border-brand-900/10 bg-surface-alt px-3 py-2 text-left hover:border-brand-900/30"
+                    >
+                      <span className="truncate text-sm font-semibold text-ink-900">{t.nomComplet}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {t.aFaire} à faire · {t.enCours} en cours
+                        {t.enRetard > 0 ? <span className="font-semibold text-rose-700"> · {t.enRetard} en retard</span> : ""}
+                      </span>
+                      <span className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-brand-900/10" aria-hidden="true">
+                        <span
+                          className={`block h-full rounded-full ${charge >= 10 ? "bg-rose-500" : charge >= 5 ? "bg-amber-500" : "bg-emerald-500"}`}
+                          style={{ width: `${Math.min(100, charge * 10)}%` }}
+                        />
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+          </ul>
+        </section>
+      )}
+
+      {parDomaine.length > 0 && (
+        <section aria-label="Affecter par domaine" className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-brand-900/10 bg-card p-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <Layers className="size-4" aria-hidden="true" /> Affecter par domaine :
+          </span>
+          {parDomaine.map(([code, g]) => (
+            <Button
+              key={code}
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setSelection(g.ids);
+                setDialogue(true);
+              }}
+            >
+              {g.libelle} · {g.ids.length} prête{g.ids.length > 1 ? "s" : ""}
+            </Button>
+          ))}
+        </section>
+      )}
+
+      {domainesSelection.size > 1 && (
+        <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+          La sélection mêle {domainesSelection.size} domaines : seul un technicien qui les couvre tous pourra la recevoir.
+          Pour confier chaque domaine à son technicien, utilisez « Affecter par domaine ».
+        </p>
+      )}
 
       <EtatChargement
         chargement={analyses.isLoading}
@@ -362,6 +453,11 @@ export function PagePlanification({
                     {(analyse.enRetard || !bloqueeParEchantillon(analyse)) && (
                       <BadgeStatutAnalyse analyse={analyse} />
                     )}
+                    {cloturable(analyse) && (
+                      <Button size="sm" variant="ghost" onClick={() => setAClore(analyse)}>
+                        Non réalisable
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -369,6 +465,16 @@ export function PagePlanification({
           );
         })}
       </div>
+
+      <DialogueNonRealisable
+        analyse={aClore}
+        onFermer={() => setAClore(null)}
+        onClos={async () => {
+          setAClore(null);
+          await queryClient.invalidateQueries({ queryKey: ["responsable-analyses"] });
+          await queryClient.invalidateQueries({ queryKey: ["responsable-suivi"] });
+        }}
+      />
 
       <DialogueAffectation
         ouvert={dialogue}
@@ -383,6 +489,73 @@ export function PagePlanification({
         }}
       />
     </Container>
+  );
+}
+
+/**
+ * Analyse non démarrée sans échantillon conforme : elle ne peut être ni affectée ni démarrée.
+ * Le responsable peut la clore si le laboratoire ne la réalisera pas.
+ */
+function cloturable(analyse: AnalyseTravail): boolean {
+  const nonDemarree = !analyse.statut || analyse.statut === "ATTENTE_ECHANTILLON";
+  return nonDemarree && analyse.etatEchantillon !== "CONFORME";
+}
+
+function DialogueNonRealisable({
+  analyse,
+  onFermer,
+  onClos,
+}: {
+  analyse: AnalyseTravail | null;
+  onFermer: () => void;
+  onClos: () => Promise<void>;
+}) {
+  const [motif, setMotif] = useState("");
+  useEffect(() => setMotif(""), [analyse]);
+  const cloture = useMutation({
+    mutationFn: () => declarerNonRealisable((analyse as AnalyseTravail).id, motif.trim()),
+    onSuccess: async () => {
+      toast.success("Analyse déclarée non réalisable.");
+      await onClos();
+    },
+    onError: (erreur) => toast.error(messageErreur(erreur, "La clôture de l'analyse a échoué.")),
+  });
+  return (
+    <Dialogue
+      ouvert={analyse != null}
+      titre={`Analyse non réalisable : ${analyse?.essaiLibelle ?? analyse?.code ?? ""}`}
+      description={
+        analyse?.etatEchantillon === "NON_CONFORME"
+          ? "L'échantillon reçu est non conforme. Si aucun échantillon de remplacement ne sera reçu, l'analyse est close. Si toutes les analyses de la demande sont closes, la demande est annulée et l'administrateur est prévenu pour l'avoir."
+          : "Aucun échantillon n'a été reçu. Si l'analyse ne sera pas réalisée, elle est close. Si toutes les analyses de la demande sont closes, la demande est annulée et l'administrateur est prévenu pour l'avoir."
+      }
+      onFermer={onFermer}
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="motif-non-realisable">Motif (obligatoire, inscrit au journal)</Label>
+          <Textarea
+            id="motif-non-realisable"
+            rows={3}
+            maxLength={500}
+            value={motif}
+            onChange={(event) => setMotif(event.target.value)}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onFermer}>
+            Annuler
+          </Button>
+          <Button
+            loading={cloture.isPending}
+            disabled={motif.trim().length < 5}
+            onClick={() => cloture.mutate()}
+          >
+            Déclarer non réalisable
+          </Button>
+        </div>
+      </div>
+    </Dialogue>
   );
 }
 
@@ -454,13 +627,21 @@ function DialogueAffectation({
         )}
         <fieldset className="flex max-h-72 flex-col gap-2 overflow-y-auto">
           <legend className="sr-only">Technicien</legend>
-          {techniciens.data?.map((technicien) => {
+          {[...(techniciens.data ?? [])]
+            .map((technicien) => ({
+              technicien,
+              couvre:
+                technicien.domaines.length > 0 &&
+                analyses.every((a) => a.domaineCode != null && technicien.domaines.includes(a.domaineCode)),
+            }))
+            // Ceux qui couvrent les domaines d'abord, du moins chargé au plus chargé.
+            .sort((x, y) =>
+              x.couvre !== y.couvre
+                ? x.couvre ? -1 : 1
+                : x.technicien.aFaire + x.technicien.enCours - (y.technicien.aFaire + y.technicien.enCours),
+            )
+            .map(({ technicien, couvre }) => {
             const sansDomaine = technicien.domaines.length === 0;
-            const couvre =
-              !sansDomaine &&
-              analyses.every(
-                (a) => a.domaineCode != null && technicien.domaines.includes(a.domaineCode),
-              );
             return (
               <label
                 key={technicien.id}
@@ -489,7 +670,7 @@ function DialogueAffectation({
                 </div>
                 <div className="flex gap-1">
                   <Badge size="sm" variant="outline">
-                    {technicien.aFaire + technicien.enCours} en charge
+                    {technicien.aFaire} à faire · {technicien.enCours} en cours
                   </Badge>
                   {technicien.enRetard > 0 && (
                     <Badge size="sm" variant="dark">
