@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
-import { Badge, Button, Card, IconBox } from "@/components/lab";
+import { ArrowRight, Building2, CheckCircle2, UserRound } from "lucide-react";
+import { Badge, Card, IconBox } from "@/components/lab";
 import { Container } from "@/components/layout/Container";
 import { hero } from "@/data/landing";
 import { photos } from "@/data/images";
@@ -44,18 +44,36 @@ export function Hero() {
           <motion.p variants={fadeUp} className="max-w-xl text-lg text-muted-foreground">
             {hero.subtitle}
           </motion.p>
-          <motion.div variants={fadeUp} className="flex flex-wrap gap-3">
-            <Link to="/integration">
-              <Button size="lg" icon={<ArrowRight className="size-4" aria-hidden="true" />}>
-                {hero.primaryCta}
-              </Button>
+          {/* Un accès par profil : le visiteur choisit d'emblée son parcours. */}
+          <motion.div variants={fadeUp} className="grid w-full max-w-xl gap-3 sm:grid-cols-2">
+            <Link
+              to="/laboratoires"
+              className="group flex flex-col gap-1 rounded-2xl border border-brand-900/15 bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-900/40 focus-visible:outline-2 focus-visible:outline-brand-900"
+            >
+              <span className="flex items-center gap-2 font-bold text-ink-900">
+                <UserRound className="size-5 text-brand-600" aria-hidden="true" /> Je suis patient ou client
+              </span>
+              <span className="text-sm text-muted-foreground">Trouver un laboratoire et demander une analyse.</span>
+              <span className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-brand-900">
+                Voir les laboratoires <ArrowRight className="size-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
+              </span>
             </Link>
-            <a href="#workflow">
-              <Button size="lg" variant="secondary">
-                {hero.secondaryCta}
-              </Button>
-            </a>
+            <Link
+              to="/integration"
+              className="group flex flex-col gap-1 rounded-2xl bg-brand-900 p-4 text-primary-foreground shadow-sm transition hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-brand-900"
+            >
+              <span className="flex items-center gap-2 font-bold">
+                <Building2 className="size-5 text-accent-lime" aria-hidden="true" /> Je suis un laboratoire
+              </span>
+              <span className="text-sm text-primary-foreground/75">Digitaliser mes analyses avec LabFlow.</span>
+              <span className="mt-1 inline-flex items-center gap-1 text-sm font-semibold">
+                {hero.primaryCta} <ArrowRight className="size-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
+              </span>
+            </Link>
           </motion.div>
+          <a href="#workflow" className="text-sm font-semibold text-brand-900 underline-offset-4 hover:underline">
+            {hero.secondaryCta}
+          </a>
           <motion.ul variants={fadeUp} className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-900/80">
             {["Multi-laboratoires", "Double validation", "Audit immuable"].map((t) => (
               <li key={t} className="flex items-center gap-1.5">

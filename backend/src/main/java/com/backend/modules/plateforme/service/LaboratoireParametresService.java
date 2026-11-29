@@ -121,6 +121,14 @@ public class LaboratoireParametresService {
                 laboratoire.setLongitude(request.getLongitude());
                 champsModifies.add("longitude");
             }
+            if (request.getHoraires() != null) {
+                // Sept plages vides = horaires non communiqués
+                String horaires = request.getHoraires().replace(";", "").isBlank() ? null : request.getHoraires();
+                if (!java.util.Objects.equals(horaires, laboratoire.getHoraires())) {
+                    laboratoire.setHoraires(horaires);
+                    champsModifies.add("horaires");
+                }
+            }
 
             if (champsModifies.isEmpty()) {
                 return toDto(laboratoire);
@@ -152,6 +160,7 @@ public class LaboratoireParametresService {
                 .typeLaboratoire(laboratoire.getTypeLaboratoire())
                 .latitude(laboratoire.getLatitude())
                 .longitude(laboratoire.getLongitude())
+                .horaires(laboratoire.getHoraires())
                 .build();
     }
 }

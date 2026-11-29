@@ -65,6 +65,10 @@ public class Laboratoire {
     @Column(name = "site_web", length = 255)
     private String siteWeb;
 
+    /** Horaires d'ouverture : sept plages « HH:MM-HH:MM » (lundi → dimanche) séparées par « ; », vide = fermé. */
+    @Column(name = "horaires", length = 120)
+    private String horaires;
+
     @Column(name = "nom_schema", nullable = false, length = 64)
     private String nomSchema;
 

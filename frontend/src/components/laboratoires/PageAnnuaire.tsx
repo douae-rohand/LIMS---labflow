@@ -1,12 +1,10 @@
-import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { BarreFiltresLaboratoires, useFiltresLaboratoires } from "@/components/laboratoires/FiltresLaboratoires";
 import { LaboratoireCard } from "@/components/laboratoires/LaboratoireCard";
 import { CardsSkeleton, LandingState } from "@/components/landing/LandingState";
-import { Input, SectionHeader } from "@/components/lab";
+import { SectionHeader } from "@/components/lab";
 import { Container } from "@/components/layout/Container";
 import { useLaboratoiresPublic } from "@/hooks/useLaboratoiresPublic";
 import type { BaseCatalogue } from "@/lib/redirect";
-import { matchesLab } from "@/lib/map/geocode";
 
 /**
  * Annuaire des laboratoires actifs, rendu à l'identique dans l'espace public et
@@ -17,12 +15,8 @@ import { matchesLab } from "@/lib/map/geocode";
 export function PageAnnuaire({ base }: { base: BaseCatalogue }) {
   const { data, isPending, error, refetch } = useLaboratoiresPublic();
   const laboratoires = data ?? [];
-  const [query, setQuery] = useState("");
-
-  const filtered = useMemo(() => {
-    if (query.trim().length < 2) return laboratoires;
-    return laboratoires.filter((lab) => matchesLab(lab, query));
-  }, [laboratoires, query]);
+  const filtres = useFiltresLaboratoires(laboratoires);
+  const filtered = filtres.resultat;
 
   return (
     <Container className="py-12 sm:py-16">
@@ -30,23 +24,10 @@ export function PageAnnuaire({ base }: { base: BaseCatalogue }) {
         align="left"
         eyebrow="Laboratoires"
         title="Tous les laboratoires actifs"
-        description="Fiches issues de la base centrale. Ouvrez un laboratoire pour voir ses coordonnées et les analyses qu'il propose."
+        description="Filtrez par ville, domaine d'analyse ou ouverture, puis choisissez vos analyses pour faire une demande."
       />
-      <div className="mt-8 max-w-md">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-brand-600"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Rechercher par nom, ville ou code"
-            className="pl-11"
-            autoComplete="off"
-          />
-        </div>
+      <div className="mt-8">
+        <BarreFiltresLaboratoires etat={filtres} total={laboratoires.length} />
       </div>
       <div className="mt-10">
         <LandingState
@@ -59,7 +40,7 @@ export function PageAnnuaire({ base }: { base: BaseCatalogue }) {
           emptyMessage={
             laboratoires.length === 0
               ? "Aucun laboratoire actif n'est encore enregistré."
-              : "Aucun laboratoire ne correspond à cette recherche."
+              : "Aucun laboratoire ne correspond à ces filtres."
           }
           skeleton={<CardsSkeleton count={3} />}
         >

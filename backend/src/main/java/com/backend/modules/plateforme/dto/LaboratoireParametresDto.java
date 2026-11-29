@@ -24,4 +24,5 @@ public class LaboratoireParametresDto {
     private String typeLaboratoire;
     private Double latitude;
     private Double longitude;
+    private String horaires;
 }

@@ -12,6 +12,7 @@ import {
 import { useLaboParametres } from "@/hooks/useLaboParametres";
 import { getSession } from "@/api/session";
 import { TypeLaboratoireField } from "@/components/admin/parametres/TypeLaboratoireField";
+import { HorairesField } from "@/components/admin/parametres/HorairesField";
 
 export const Route = createFileRoute("/app/parametres")({
   head: () => ({ meta: [{ title: "Paramètres — LabFlow LIMS" }] }),
@@ -42,11 +43,16 @@ function ParametresPage() {
         typeLaboratoire: parametres.data.typeLaboratoire,
         latitude: parametres.data.latitude,
         longitude: parametres.data.longitude,
+        horaires: parametres.data.horaires,
       });
     }
   }, [parametres.data]);
 
-  const hasChanges = Object.keys(form).some(key => form[key as keyof LaboratoireParametresDto] !== (parametres.data?.[key as keyof LaboratoireParametresDto]));
+  const normaliserHoraires = (h: string | null | undefined) => (h && h.replace(/;/g, "").trim() ? h : null);
+  const hasChanges = Object.keys(form).some((key) =>
+    key === "horaires"
+      ? normaliserHoraires(form.horaires) !== normaliserHoraires(parametres.data?.horaires)
+      : form[key as keyof LaboratoireParametresDto] !== (parametres.data?.[key as keyof LaboratoireParametresDto]));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,6 +69,8 @@ function ParametresPage() {
       typeLaboratoire: form.typeLaboratoire ?? undefined,
       latitude: form.latitude ?? undefined,
       longitude: form.longitude ?? undefined,
+      // Toujours sept plages : « ;;;;;; » efface les horaires
+      horaires: form.horaires ?? undefined,
     };
     modifier.mutate(toSubmit, {
       onSuccess: () => toast.success("Paramètres du laboratoire enregistrés."),
@@ -184,6 +192,11 @@ function ParametresPage() {
           <TypeLaboratoireField
             value={form.typeLaboratoire ?? ""}
             onChange={(typeLaboratoire) => setForm((courant) => ({ ...courant, typeLaboratoire }))}
+          />
+
+          <HorairesField
+            value={form.horaires}
+            onChange={(horaires) => setForm((courant) => ({ ...courant, horaires }))}
           />
 
           {modifier.isError && (
