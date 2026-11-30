@@ -46,6 +46,10 @@ spring:
     validate-on-migrate: true
     # Permet d'appliquer une version intercalée après un merge.
     out-of-order: true
+    # Aligne la collation par défaut de lims_central sur celle des tables (utf8mb4_unicode_ci),
+    # même si la base a été créée avec la collation du serveur (utf8mb4_general_ci sous MariaDB/XAMPP).
+    # Sans cela, les procédures des migrations (ex. V28) échouent : « Illegal mix of collations ».
+    init-sqls: ALTER DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
 
   # L'envoi applicatif passe par le SMTP (voir app.mail.smtp.*, variables MAIL_*).
   # SendGrid (sendgrid.*) est conservé mais désactivé par défaut ; il ne sert de repli que s'il est configuré.
