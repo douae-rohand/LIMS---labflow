@@ -7,17 +7,13 @@
 
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
+import { LIBELLE_STATUT_ANALYSE, etatDepuisConformite, libelleAnalyse } from "@/lib/statuts";
 
 // ---------------------------------------------------------------------------
 // Statut de ligne d'essai
 // ---------------------------------------------------------------------------
 
-export const LIBELLE_STATUT_ESSAI: Record<string, string> = {
-  ATTENTE_ECHANTILLON: "En attente d'échantillon",
-  EN_COURS: "En cours",
-  TERMINE: "Terminé",
-  NON_REALISABLE: "Non réalisable",
-};
+export const LIBELLE_STATUT_ESSAI = LIBELLE_STATUT_ANALYSE;
 
 /** Classes Tailwind pour le badge de statut (texte + fond). */
 export const CLASSE_STATUT_ESSAI: Record<string, string> = {
@@ -27,9 +23,21 @@ export const CLASSE_STATUT_ESSAI: Record<string, string> = {
   NON_REALISABLE: "bg-muted text-muted-foreground border-border",
 };
 
-export function libelleStatutEssai(statut: string | null | undefined): string {
+/**
+ * Libellé d'un essai du technicien : une analyse qui lui est affectée avec un échantillon conforme
+ * est « À démarrer », et non « En attente d'échantillon ».
+ */
+export function libelleStatutEssai(
+  statut: string | null | undefined,
+  essai?: { echantillon?: { conformite: boolean | null } | null; valeur?: string | null },
+): string {
   if (!statut) return "Inconnu";
-  return LIBELLE_STATUT_ESSAI[statut] ?? statut;
+  if (essai === undefined) return libelleAnalyse(statut);
+  return libelleAnalyse(statut, {
+    etatEchantillon: essai.echantillon ? etatDepuisConformite(essai.echantillon.conformite) : "ATTENDU",
+    affectee: true,
+    resultatSaisi: !!essai.valeur?.trim(),
+  });
 }
 
 export function classeStatutEssai(statut: string | null | undefined): string {

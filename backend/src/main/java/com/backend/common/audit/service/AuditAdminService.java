@@ -89,7 +89,7 @@ public class AuditAdminService {
         }
 
         Utilisateur utilisateur = audit.getUtilisateur();
-        String acteurNom = utilisateur != null ? utilisateur.getNomComplet() : null;
+        String acteurNom = utilisateur != null ? utilisateur.getNomComplet() : "Système";
         String acteurRole = utilisateur != null && utilisateur.getRole() != null ? utilisateur.getRole().getCode() : null;
 
         return AuditEntryDto.builder()

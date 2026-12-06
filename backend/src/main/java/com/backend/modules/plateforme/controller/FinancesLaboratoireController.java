@@ -50,6 +50,12 @@ public class FinancesLaboratoireController {
                 .body(fichier.contenu());
     }
 
+    @GetMapping("/indicateurs")
+    @Operation(summary = "Indicateurs de la fiche laboratoire : demandes, employés, chiffre d'affaires, commission due")
+    public ResponseEntity<ApiResponse<FinancesLaboratoireService.IndicateursLaboratoire>> indicateurs(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(financesLaboratoireService.indicateurs(id)));
+    }
+
     @GetMapping
     @Operation(summary = "Activité financière d'un laboratoire sur une période, par jour, semaine ou mois")
     public ResponseEntity<ApiResponse<FinancesLaboratoire>> synthese(

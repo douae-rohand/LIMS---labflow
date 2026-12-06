@@ -35,7 +35,7 @@ function messageErreur(erreur: unknown): string {
   if (erreur instanceof ApiError) {
     return erreur.message.replace(/^\[[A-Z0-9_]+\]\s*/, "") || "L'opération a échoué.";
   }
-  return "Le serveur est indisponible. Réessayez plus tard.";
+  return erreur instanceof Error && erreur.message ? erreur.message : "Erreur inattendue dans le navigateur : rechargez la page.";
 }
 
 function PageComplements() {

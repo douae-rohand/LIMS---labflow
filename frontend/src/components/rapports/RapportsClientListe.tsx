@@ -123,6 +123,7 @@ export function RapportsClientListe({
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">
                   {rapport.version != null ? `v${rapport.version}` : "—"}
+                  {rapport.remplace ? " · remplacée" : ""}
                 </td>
                 <td className="px-4 py-3 text-muted-foreground text-right">
                   {formatDateFr(rapport.dateEmission)}

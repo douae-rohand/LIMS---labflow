@@ -1,3 +1,5 @@
+import { BarreFiltresLaboratoires, useFiltresLaboratoires } from "@/components/laboratoires/FiltresLaboratoires";
+import { LaboratoireCard } from "@/components/laboratoires/LaboratoireCard";
 import { LabMap } from "@/components/map/LabMap";
 import { LandingState, CardsSkeleton } from "@/components/landing/LandingState";
 import { Container } from "@/components/layout/Container";
@@ -12,7 +14,8 @@ import type { BaseCatalogue } from "@/lib/redirect";
 export function PageCarte({ base }: { base: BaseCatalogue }) {
   const { data, isPending, error, refetch } = useLandingPublic();
   const laboratoires = data?.laboratoires ?? [];
-  const withCoords = laboratoires.filter(
+  const filtres = useFiltresLaboratoires(laboratoires);
+  const withCoords = filtres.resultat.filter(
     (lab) => lab.latitude != null && lab.longitude != null,
   );
 
@@ -22,9 +25,12 @@ export function PageCarte({ base }: { base: BaseCatalogue }) {
         align="left"
         eyebrow="Carte"
         title="Laboratoires actifs au Maroc"
-        description="Les marqueurs correspondent aux laboratoires ACTIF exposés par l'API, uniquement s'ils ont des coordonnées GPS en base."
+        description="Trouvez le laboratoire le plus proche : filtrez par ville, domaine d'analyse ou ouverture."
       />
-      <div className="mt-10">
+      <div className="mt-8">
+        <BarreFiltresLaboratoires etat={filtres} total={laboratoires.length} />
+      </div>
+      <div className="mt-6">
         <LandingState
           loading={isPending}
           error={error}
@@ -35,12 +41,21 @@ export function PageCarte({ base }: { base: BaseCatalogue }) {
           emptyMessage={
             laboratoires.length === 0
               ? "Aucun laboratoire actif n'est encore enregistré."
-              : "Les laboratoires actifs n'ont pas encore de coordonnées GPS."
+              : filtres.actifs
+                ? "Aucun laboratoire localisé ne correspond à ces filtres."
+                : "Les laboratoires actifs n'ont pas encore de coordonnées GPS."
           }
           skeleton={<CardsSkeleton count={1} />}
         >
           <LabMap laboratoires={withCoords} variant="full" base={base} />
         </LandingState>
+        {filtres.resultat.length > 0 && (
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filtres.resultat.map((lab) => (
+              <LaboratoireCard key={lab.id} laboratoire={lab} base={base} />
+            ))}
+          </div>
+        )}
       </div>
     </Container>
   );

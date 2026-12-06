@@ -58,6 +58,7 @@ class PlateformeServiceLaboratoirePublicTest {
     @Test
     void trouverPublicParIdRetourneLesCoordonneesEtLeContact() {
         when(laboratoireRepository.findById(1L)).thenReturn(Optional.of(laboratoireActif()));
+        when(laboratoireRepository.aPersonnelActif(1L)).thenReturn(true);
 
         LaboratoirePublicDto dto = plateformeService.trouverPublicParId(1L);
 
@@ -88,6 +89,7 @@ class PlateformeServiceLaboratoirePublicTest {
             return action.get();
         });
         when(laboratoireRepository.findById(1L)).thenReturn(Optional.of(laboratoireActif()));
+        when(laboratoireRepository.aPersonnelActif(1L)).thenReturn(true);
         when(essaiRepository.findActifsAvecDomaine()).thenReturn(List.of(
                 Essai.builder()
                         .id(10L)

@@ -4,6 +4,7 @@ import com.backend.common.audit.JournalAuditService;
 import com.backend.common.exception.BusinessRuleException;
 import com.backend.common.exception.ResourceNotFoundException;
 import com.backend.common.security.SecurityUtils;
+import com.backend.common.tenant.TenantExecutor;
 import com.backend.modules.produit.dto.*;
 import com.backend.modules.produit.entity.Lot;
 import com.backend.modules.produit.entity.Produit;
@@ -31,6 +32,7 @@ public class StockAdminService {
     private final ProduitRepository produitRepository;
     private final LotRepository lotRepository;
     private final JournalAuditService journalAuditService;
+    private final TenantExecutor tenantExecutor;
     private final com.backend.modules.notification.service.NotificationsLaboratoire notificationsLaboratoire;
 
     private static final int DELAI_PEREMPTION_DEFAUT = 30;
@@ -204,7 +206,13 @@ public class StockAdminService {
 
     @Transactional(readOnly = true)
     public Page<Object[]> tousEmployes(Pageable pageable) {
-        return produitRepository.listeEmployes(pageable);
+        Long laboratoireId = SecurityUtils.principalCourant().getLaboratoireId();
+        if (laboratoireId == null) {
+            throw new BusinessRuleException("LABORATOIRE_INTROUVABLE",
+                    "Aucun laboratoire rattaché à cet utilisateur");
+        }
+        // Les comptes sont dans le schéma central : la base du laboratoire n'a pas de table utilisateur.
+        return tenantExecutor.inCentral(() -> produitRepository.listeEmployes(laboratoireId, pageable));
     }
 
     private boolean estSousSeuil(Produit produit) {

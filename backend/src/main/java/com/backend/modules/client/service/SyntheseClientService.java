@@ -37,7 +37,8 @@ public class SyntheseClientService {
                 satisfactionClientService.listerEnquetesClient(utilisateurId);
 
         List<FactureClientResumeDto> facturesImpayees = factures.getElements().stream()
-                .filter(f -> f.getStatut() == StatutFacture.IMPAYEE)
+                .filter(f -> f.getStatut() == StatutFacture.IMPAYEE || f.getStatut() == StatutFacture.PARTIELLE
+                        || f.getStatut() == StatutFacture.EN_RETARD)
                 .toList();
         BigDecimal montantRestantDu = facturesImpayees.stream()
                 .map(FactureClientResumeDto::getResteAPayer)

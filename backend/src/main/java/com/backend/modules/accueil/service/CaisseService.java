@@ -64,6 +64,16 @@ public class CaisseService {
     private final JournalAuditService journalAuditService;
     private final NotificationService notificationService;
     private final RecuPdfService recuPdfService;
+    private final com.backend.modules.facturation.repository.FactureRepository factureRepository;
+    private final com.backend.common.util.Numeroteur numeroteur;
+
+    /** Numéro de reçu du mois, sans doublon même pour deux encaissements simultanés. */
+    private int prochainNumeroPaiement(String prefixe) {
+        return numeroteur.prochain(prefixe, () -> {
+            Integer dernier = caisseRepository.dernierNumero(prefixe + "%");
+            return dernier == null ? 0 : dernier;
+        });
+    }
 
     @Transactional(readOnly = true)
     public List<FactureCaisseDto> lister() {
@@ -74,6 +84,9 @@ public class CaisseService {
     @Transactional
     public EncaissementDto encaisser(Long factureId, EncaissementRequest request) {
         UtilisateurPrincipal acteur = SecurityUtils.principalCourant();
+        // Verrou : deux encaissements simultanés de la même facture ne voient pas le même reste.
+        factureRepository.verrouiller(factureId)
+                .orElseThrow(() -> new ResourceNotFoundException("Facture", "id", factureId));
         Facture facture = caisseRepository.facture(factureId)
                 .orElseThrow(() -> new ResourceNotFoundException("Facture", "id", factureId));
         List<Paiement> anciens = caisseRepository.paiementsDes(List.of(factureId));
@@ -98,9 +111,9 @@ public class CaisseService {
         }
 
         String prefixe = "PAY-" + LocalDate.now(FUSEAU).format(MOIS) + "-";
-        Integer dernier = caisseRepository.dernierNumero(prefixe + "%");
+        int numero = prochainNumeroPaiement(prefixe);
         Paiement paiement = caisseRepository.save(Paiement.builder()
-                .code(prefixe + String.format(Locale.ROOT, "%03d", (dernier == null ? 0 : dernier) + 1))
+                .code(prefixe + String.format(Locale.ROOT, "%03d", numero))
                 .datePaiement(java.time.Instant.now())
                 .montant(montant)
                 .mode(request.mode())
@@ -111,9 +124,8 @@ public class CaisseService {
 
         BigDecimal resteApres = reste.subtract(montant);
         String statutAvant = facture.getStatut();
-        if (resteApres.signum() == 0) {
-            facture.setStatut(StatutFacture.PAYEE.name());
-        }
+        facture.setStatut(StatutFacture.calculer(statutAvant, facture.getMontantHt(), paye.add(montant),
+                facture.getDateEcheance(), LocalDate.now(FUSEAU)).name());
         journalAuditService.enregistrer("ENCAISSEMENT_FACTURE", "Facture", facture.getId(), acteur.getEmail(),
                 "{\"statut\":\"" + statutAvant + "\",\"reste\":" + reste + "}",
                 "{\"statut\":\"" + facture.getStatut() + "\",\"recu\":\"" + paiement.getCode() + "\",\"montant\":" + montant
@@ -227,6 +239,8 @@ public class CaisseService {
         Paiement paiement = caisseRepository.paiement(paiementId)
                 .orElseThrow(() -> new ResourceNotFoundException("Paiement", "id", paiementId));
         Facture facture = paiement.getFacture();
+        // Verrou : une seule annulation à la fois pour les paiements d'une facture.
+        factureRepository.verrouiller(facture.getId());
         List<Paiement> siens = caisseRepository.paiementsDes(List.of(facture.getId()));
         if (contrePassation(paiement)) {
             throw new BusinessRuleException("DEJA_ANNULATION", "Cette écriture est elle-même une annulation.");
@@ -243,10 +257,10 @@ public class CaisseService {
         }
         String motifPropre = motif.trim();
         String prefixe = "PAY-" + LocalDate.now(FUSEAU).format(MOIS) + "-";
-        Integer dernier = caisseRepository.dernierNumero(prefixe + "%");
+        int numero = prochainNumeroPaiement(prefixe);
         String reference = PREFIXE_ANNULATION + paiement.getCode() + " — " + motifPropre;
         Paiement contre = caisseRepository.save(Paiement.builder()
-                .code(prefixe + String.format(Locale.ROOT, "%03d", (dernier == null ? 0 : dernier) + 1))
+                .code(prefixe + String.format(Locale.ROOT, "%03d", numero))
                 .datePaiement(java.time.Instant.now())
                 .montant(paiement.getMontant().negate())
                 .mode(paiement.getMode())
@@ -255,10 +269,9 @@ public class CaisseService {
                 .encaisseurId(acteur.getId())
                 .build());
         String statutAvant = facture.getStatut();
-        if (StatutFacture.PAYEE.name().equals(statutAvant)) {
-            boolean echue = facture.getDateEcheance() != null && facture.getDateEcheance().isBefore(LocalDate.now(FUSEAU));
-            facture.setStatut(echue ? StatutFacture.EN_RETARD.name() : StatutFacture.IMPAYEE.name());
-        }
+        BigDecimal payeApres = somme(siens).add(contre.getMontant());
+        facture.setStatut(StatutFacture.calculer(statutAvant, facture.getMontantHt(), payeApres,
+                facture.getDateEcheance(), LocalDate.now(FUSEAU)).name());
         journalAuditService.enregistrer("ANNULATION_ENCAISSEMENT", "Facture", facture.getId(), acteur.getEmail(),
                 "{\"recu\":\"" + paiement.getCode() + "\",\"montant\":" + paiement.getMontant() + ",\"statut\":\"" + statutAvant + "\"}",
                 "{\"contrePassation\":\"" + contre.getCode() + "\",\"statut\":\"" + facture.getStatut() + "\"}",

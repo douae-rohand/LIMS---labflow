@@ -97,7 +97,7 @@ public class JournalAuditConsultationService {
     }
 
     private JournalAuditDto versDto(JournalAudit entree) {
-        String nom = entree.getUtilisateur() == null ? null : entree.getUtilisateur().getNomComplet();
+        String nom = entree.getUtilisateur() == null ? "Système" : entree.getUtilisateur().getNomComplet();
         String email = entree.getUtilisateur() == null ? null : entree.getUtilisateur().getEmail();
         return JournalAuditDto.builder()
                 .id(entree.getId())

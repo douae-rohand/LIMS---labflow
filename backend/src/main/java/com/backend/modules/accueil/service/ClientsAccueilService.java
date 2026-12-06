@@ -178,11 +178,9 @@ public class ClientsAccueilService {
         try {
             String laboratoire = tenantExecutor.inCentral(() -> laboratoireRepository.findById(laboratoireId)
                     .map(l -> l.getRaisonSociale()).orElse("votre laboratoire"));
-            var resultat = emailService.envoyerInvitationClient(email, nomComplet, laboratoire, lien,
+            // En arrière-plan : la réponse n'attend pas le serveur d'e-mails.
+            emailService.envoyerInvitationClientAsync(email, nomComplet, laboratoire, lien,
                     activationCompteService.getDureeHeures());
-            if (!resultat.accepte()) {
-                log.warn("Invitation client non envoyée à {} : {}", email, resultat.code());
-            }
         } catch (RuntimeException ex) {
             log.warn("Invitation client non envoyée à {} : {}", email, ex.getMessage());
         }

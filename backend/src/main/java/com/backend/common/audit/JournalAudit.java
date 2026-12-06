@@ -50,7 +50,7 @@ public class JournalAudit {
     private String motif;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "utilisateur_id", nullable = false)
+    @JoinColumn(name = "utilisateur_id")
     private Utilisateur utilisateur;
 
     @ManyToOne(fetch = FetchType.LAZY)

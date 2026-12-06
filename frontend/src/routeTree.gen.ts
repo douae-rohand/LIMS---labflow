@@ -27,6 +27,7 @@ import { Route as AppCaisseRouteImport } from './routes/app/caisse'
 import { Route as AppCarteRouteImport } from './routes/app/carte'
 import { Route as AppCatalogueRouteImport } from './routes/app/catalogue'
 import { Route as AppClientsAccueilRouteImport } from './routes/app/clients-accueil'
+import { Route as AppCommissionsRouteImport } from './routes/app/commissions'
 import { Route as AppDemandesRouteImport } from './routes/app/demandes'
 import { Route as AppDemandesClientsRouteImport } from './routes/app/demandes-clients'
 import { Route as AppEmployesRouteImport } from './routes/app/employes'
@@ -172,6 +173,11 @@ const AppCatalogueRoute = AppCatalogueRouteImport.update({
 const AppClientsAccueilRoute = AppClientsAccueilRouteImport.update({
   id: '/clients-accueil',
   path: '/clients-accueil',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCommissionsRoute = AppCommissionsRouteImport.update({
+  id: '/commissions',
+  path: '/commissions',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDemandesRoute = AppDemandesRouteImport.update({
@@ -479,6 +485,7 @@ export interface FileRoutesByFullPath {
   '/app/carte': typeof AppCarteRoute
   '/app/catalogue': typeof AppCatalogueRouteWithChildren
   '/app/clients-accueil': typeof AppClientsAccueilRoute
+  '/app/commissions': typeof AppCommissionsRoute
   '/app/demandes': typeof AppDemandesRouteWithChildren
   '/app/demandes-clients': typeof AppDemandesClientsRouteWithChildren
   '/app/employes': typeof AppEmployesRouteWithChildren
@@ -553,6 +560,7 @@ export interface FileRoutesByTo {
   '/app/caisse': typeof AppCaisseRoute
   '/app/carte': typeof AppCarteRoute
   '/app/clients-accueil': typeof AppClientsAccueilRoute
+  '/app/commissions': typeof AppCommissionsRoute
   '/app/exports': typeof AppExportsRoute
   '/app/gestion-laboratoires': typeof AppGestionLaboratoiresRoute
   '/app/import': typeof AppImportRoute
@@ -619,6 +627,7 @@ export interface FileRoutesById {
   '/app/carte': typeof AppCarteRoute
   '/app/catalogue': typeof AppCatalogueRouteWithChildren
   '/app/clients-accueil': typeof AppClientsAccueilRoute
+  '/app/commissions': typeof AppCommissionsRoute
   '/app/demandes': typeof AppDemandesRouteWithChildren
   '/app/demandes-clients': typeof AppDemandesClientsRouteWithChildren
   '/app/employes': typeof AppEmployesRouteWithChildren
@@ -697,6 +706,7 @@ export interface FileRouteTypes {
     | '/app/carte'
     | '/app/catalogue'
     | '/app/clients-accueil'
+    | '/app/commissions'
     | '/app/demandes'
     | '/app/demandes-clients'
     | '/app/employes'
@@ -771,6 +781,7 @@ export interface FileRouteTypes {
     | '/app/caisse'
     | '/app/carte'
     | '/app/clients-accueil'
+    | '/app/commissions'
     | '/app/exports'
     | '/app/gestion-laboratoires'
     | '/app/import'
@@ -836,6 +847,7 @@ export interface FileRouteTypes {
     | '/app/carte'
     | '/app/catalogue'
     | '/app/clients-accueil'
+    | '/app/commissions'
     | '/app/demandes'
     | '/app/demandes-clients'
     | '/app/employes'
@@ -1039,6 +1051,13 @@ declare module '@tanstack/react-router' {
       path: '/clients-accueil'
       fullPath: '/app/clients-accueil'
       preLoaderRoute: typeof AppClientsAccueilRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/commissions': {
+      id: '/app/commissions'
+      path: '/commissions'
+      fullPath: '/app/commissions'
+      preLoaderRoute: typeof AppCommissionsRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/demandes': {
@@ -1607,6 +1626,7 @@ interface AppRouteChildren {
   AppCarteRoute: typeof AppCarteRoute
   AppCatalogueRoute: typeof AppCatalogueRouteWithChildren
   AppClientsAccueilRoute: typeof AppClientsAccueilRoute
+  AppCommissionsRoute: typeof AppCommissionsRoute
   AppDemandesRoute: typeof AppDemandesRouteWithChildren
   AppDemandesClientsRoute: typeof AppDemandesClientsRouteWithChildren
   AppEmployesRoute: typeof AppEmployesRouteWithChildren
@@ -1648,6 +1668,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppCarteRoute: AppCarteRoute,
   AppCatalogueRoute: AppCatalogueRouteWithChildren,
   AppClientsAccueilRoute: AppClientsAccueilRoute,
+  AppCommissionsRoute: AppCommissionsRoute,
   AppDemandesRoute: AppDemandesRouteWithChildren,
   AppDemandesClientsRoute: AppDemandesClientsRouteWithChildren,
   AppEmployesRoute: AppEmployesRouteWithChildren,

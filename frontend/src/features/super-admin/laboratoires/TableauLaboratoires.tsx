@@ -40,7 +40,7 @@ import { PanneauLaboratoire } from "./PanneauLaboratoire";
 
 type Tri = "raisonSociale" | "code" | "ville" | "email" | "dateCreation" | "statut";
 type ActionStatut = "activer" | "suspendre" | "desactiver";
-type TaillePage = 10 | 20 | 50;
+type TaillePage = 7 | 10 | 20;
 
 const COLONNES: { cle: Tri | "coordonnees" | "administrateur" | "actions"; libelle: string; tri?: Tri }[] = [
   { cle: "raisonSociale", libelle: "Laboratoire", tri: "raisonSociale" },

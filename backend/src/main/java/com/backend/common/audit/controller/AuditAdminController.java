@@ -44,7 +44,9 @@ public class AuditAdminController {
         }
         org.springframework.data.domain.Page<AuditEntryDto> pageResult =
                 auditAdminService.lister(action, typeObjet, acteur, role, debutInstant, finInstant, q,
-                        org.springframework.data.domain.PageRequest.of(page, size));
+                        org.springframework.data.domain.PageRequest.of(page, size,
+                                org.springframework.data.domain.Sort.by(
+                                        org.springframework.data.domain.Sort.Direction.DESC, "dateAction")));
         return ResponseEntity.ok(ApiResponse.success(PageResponse.from(pageResult)));
     }
 }

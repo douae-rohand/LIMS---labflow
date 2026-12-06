@@ -40,6 +40,7 @@ public class AuthService {
     private final TwoFactorRateLimiter twoFactorRateLimiter;
     private final CodeConnexionService codeConnexionService;
     private final com.backend.modules.plateforme.service.ParametrePlateformeService parametrePlateformeService;
+    private final com.backend.modules.auth.security.ComptesDemo comptesDemo;
 
     // -------------------------------------------------------------------------
     // Connexion
@@ -58,9 +59,14 @@ public class AuthService {
             // UNIQUEMENT si le mot de passe est correct pour éviter l'énumération
             Utilisateur utilisateur = utilisateurRepository.findByEmail(request.getEmail())
                     .orElse(null);
-            if (utilisateur != null
-                    && passwordEncoder.matches(request.getMotDePasse(), utilisateur.getMotDePasseHash())
-                    && !utilisateur.isCompteConfirme()) {
+            boolean motDePasseCorrect = utilisateur != null
+                    && passwordEncoder.matches(request.getMotDePasse(), utilisateur.getMotDePasseHash());
+            if (motDePasseCorrect && utilisateur.isActif() && comptesDemo.bloque(utilisateur.getMotDePasseHash())) {
+                log.warn("Connexion refusée sur un compte de démonstration : {}", request.getEmail());
+                throw new BusinessRuleException("COMPTE_DEMO_DESACTIVE",
+                        "Les comptes de démonstration sont désactivés sur ce serveur.");
+            }
+            if (motDePasseCorrect && !utilisateur.isCompteConfirme()) {
                 // Mot de passe correct + compte en attente de confirmation → 403 spécifique
                 throw new BusinessRuleException("COMPTE_NON_ACTIVE",
                         "Votre compte n'est pas encore activé. Vérifiez votre boîte email.");
@@ -142,7 +148,8 @@ public class AuthService {
 
         Utilisateur utilisateur = utilisateurRepository.findByEmailWithRoleAndLaboratoire(email)
                 .orElseThrow(() -> new BusinessRuleException("USER_NOT_FOUND", "Utilisateur introuvable"));
-        if (!utilisateur.isActif() || !utilisateur.isCompteConfirme()) {
+        if (!utilisateur.isActif() || !utilisateur.isCompteConfirme()
+                || comptesDemo.bloque(utilisateur.getMotDePasseHash())) {
             throw new BusinessRuleException("2FA_CODE_INVALID", "Code incorrect ou expiré");
         }
         if (!codeConnexionService.verifier(email, request.getCode())) {

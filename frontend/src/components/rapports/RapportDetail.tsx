@@ -35,11 +35,16 @@ export function RapportDetail({ rapport }: { rapport: RapportDetailClient }) {
                     {`Version ${rapport.version}`}
                   </Badge>
                 ) : null}
+                {rapport.remplace ? (
+                  <Badge variant="soft" size="sm">
+                    Remplacée par une version corrigée
+                  </Badge>
+                ) : null}
               </div>
             </div>
             {rapport.telechargeable && (
               <Button
-                variant="brand"
+                variant="primary"
                 size="sm"
                 icon={<Download className="size-4" aria-hidden="true" />}
                 onClick={handleTelecharger}

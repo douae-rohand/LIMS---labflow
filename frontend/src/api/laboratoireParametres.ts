@@ -20,6 +20,8 @@ export interface LaboratoireParametresDto {
   typeLaboratoire: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** Sept plages HH:MM-HH:MM (lundi → dimanche) séparées par « ; », vide = fermé. */
+  horaires: string | null;
 }
 
 export interface ModifierLaboratoireParametresRequest {
@@ -35,6 +37,7 @@ export interface ModifierLaboratoireParametresRequest {
   typeLaboratoire?: string | undefined;
   latitude?: number | undefined;
   longitude?: number | undefined;
+  horaires?: string | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -46,7 +49,7 @@ export function messageErreurParametres(error: unknown): string {
     if (error.status === 429) return "Trop de tentatives, réessayez dans un instant.";
     if (error.status === 403) return "Accès refusé.";
     if (error.status === 404) return "Laboratoire introuvable.";
-    if (error.status === 0 || error.message === "Network Error") return "Serveur indisponible.";
+    if (error.status === 0 || error.message === "Network Error") return error.message;
     if (error.status === 400) return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();
     if (typeof error.message === "string" && error.message.trim().length > 0) {
       return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();

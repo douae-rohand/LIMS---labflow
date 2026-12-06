@@ -97,20 +97,16 @@ public interface DemandeRepository extends JpaRepository<Demande, Long> {
             """, nativeQuery = true)
     long findMaxSequenceForPrefix(@Param("prefix") String prefix);
 
-    /**
-     * Annule atomiquement une demande uniquement si son statut courant est
-     * {@code NOUVEAU} (ou un alias persistant). Retourne le nombre de lignes
-     * effectivement mises à jour (0 = la demande n'était pas NOUVEAU).
-     */
+    /** Annule atomiquement une demande si son statut fait partie de {@code statuts} (sinon 0). */
     @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE Demande d
             SET d.statut = 'ANNULEE', d.motif = :motif
-            WHERE d.id = :id AND d.statut IN :statutsNouveau
+            WHERE d.id = :id AND d.statut IN :statuts
             """)
-    int annulerSiNouvelle(@Param("id") Long id,
-                          @Param("motif") String motif,
-                          @Param("statutsNouveau") Collection<String> statutsNouveau);
+    int annulerSiStatut(@Param("id") Long id,
+                        @Param("motif") String motif,
+                        @Param("statuts") Collection<String> statuts);
 
     @Query("SELECT COUNT(d) FROM Demande d WHERE d.dateSoumission BETWEEN :debut AND :fin")
     Long countByDateSoumissionBetween(@Param("debut") java.time.Instant debut,
@@ -135,6 +131,9 @@ public interface DemandeRepository extends JpaRepository<Demande, Long> {
      * Retourne 1 si la transition a eu lieu, 0 si la demande avait déjà un autre statut.
      * Protège ANNULEE/REFUSEE : la condition WHERE filtre sur les statuts d'avant démarrage.
      */
+    @Query("SELECT d.statut FROM Demande d WHERE d.id = :id")
+    String statutDe(@Param("id") Long id);
+
     @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE Demande d
@@ -155,4 +154,23 @@ public interface DemandeRepository extends JpaRepository<Demande, Long> {
             WHERE d.id = :id AND d.statut = 'EN_COURS'
             """)
     int passerEnValidationSiEnCours(@Param("id") Long id);
+
+    /** Passe en validation une demande en traitement, démarrée ou non (toutes ses analyses sont closes). */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE Demande d
+            SET d.statut = 'EN_VALIDATION'
+            WHERE d.id = :id AND d.statut IN ('ACCEPTEE', 'ECHANTILLONS_RECUS', 'PLANIFIEE', 'EN_COURS')
+            """)
+    int passerEnValidationSiEnTraitement(@Param("id") Long id);
+
+    /** Clôture une demande en traitement dont aucune analyse n'a pu être réalisée. */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE Demande d
+            SET d.statut = 'ANNULEE'
+            WHERE d.id = :id
+              AND d.statut IN ('ACCEPTEE', 'ECHANTILLONS_RECUS', 'PLANIFIEE', 'EN_COURS', 'EN_VALIDATION')
+            """)
+    int annulerSiEnTraitement(@Param("id") Long id);
 }

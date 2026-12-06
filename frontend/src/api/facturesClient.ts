@@ -5,12 +5,13 @@ import { messageErreurClient, type ListeAgregee } from "./clientAgrege";
 /**
  * facturesClient.ts — Mes factures (endpoints /api/client/factures).
  *
- * Le statut est recalculé côté serveur : seules les valeurs PAYEE et IMPAYEE
- * sont exposées. Les dates (`dateEmission`, `dateEcheance`) sont des LocalDate
+ * Le statut est recalculé côté serveur (IMPAYEE, PARTIELLE, EN_RETARD, PAYEE,
+ * ANNULEE), avec la même règle que les autres espaces. Les dates (`dateEmission`, `dateEcheance`) sont des LocalDate
  * « YYYY-MM-DD » : ne jamais les passer à `new Date(...)`.
  */
 
-export type StatutFactureClient = "PAYEE" | "IMPAYEE" | "ANNULEE";
+export type { StatutFacture as StatutFactureClient } from "@/lib/statuts";
+import type { StatutFacture as StatutFactureClient } from "@/lib/statuts";
 
 export interface FactureResumeClient {
   factureId: number;

@@ -26,6 +26,7 @@ public class ValidationController {
     private final ValidationService validationService;
 
     @GetMapping("/essai/{essaiId}")
+    @PreAuthorize("hasAnyAuthority('PERM_VALIDATION_GERER', 'PERM_VALIDATION_TECHNIQUE_GERER', 'PERM_ESSAIS_GERER')")
     @Operation(summary = "Historique des validations d'une analyse")
     public ResponseEntity<ApiResponse<List<ValidationDto>>> listerParEssai(@PathVariable Long essaiId) {
         return ResponseEntity.ok(ApiResponse.success(validationService.listerParEssai(essaiId)));

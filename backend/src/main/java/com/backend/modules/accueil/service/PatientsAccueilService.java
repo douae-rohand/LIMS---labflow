@@ -33,6 +33,7 @@ public class PatientsAccueilService {
 
     private final PatientAccueilRepository patientRepository;
     private final JournalAuditService journalAuditService;
+    private final com.backend.common.util.Numeroteur numeroteur;
 
     @Transactional(readOnly = true)
     public List<PatientDto> lister() {
@@ -44,9 +45,12 @@ public class PatientsAccueilService {
         UtilisateurPrincipal acteur = SecurityUtils.principalCourant();
         verifierCin(request.cin(), null);
         String prefixe = "PAT-" + LocalDate.now(FUSEAU).format(MOIS) + "-";
-        Integer dernier = patientRepository.dernierNumero(prefixe + "%");
+        int numero = numeroteur.prochain(prefixe, () -> {
+            Integer dernier = patientRepository.dernierNumero(prefixe + "%");
+            return dernier == null ? 0 : dernier;
+        });
         Patient patient = new Patient();
-        patient.setCode(prefixe + String.format(Locale.ROOT, "%03d", (dernier == null ? 0 : dernier) + 1));
+        patient.setCode(prefixe + String.format(Locale.ROOT, "%03d", numero));
         appliquer(patient, request);
         patient = patientRepository.save(patient);
         journalAuditService.enregistrer("CREER_PATIENT", "Patient", patient.getId(), acteur.getEmail(), null,

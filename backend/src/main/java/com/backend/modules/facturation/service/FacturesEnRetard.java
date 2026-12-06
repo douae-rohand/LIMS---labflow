@@ -27,6 +27,7 @@ public class FacturesEnRetard {
 
     private final TenantDataSourceRegistry registry;
     private final NotificationsLaboratoire notificationsLaboratoire;
+    private final com.backend.common.tempsreel.ChangementsDirects changementsDirects;
 
     @Scheduled(initialDelay = 90_000, fixedDelay = 3_600_000)
     public void marquer() {
@@ -35,12 +36,13 @@ public class FacturesEnRetard {
             try (Connection connexion = registry.getCentral().getConnection();
                  PreparedStatement requete = connexion.prepareStatement(
                          "UPDATE " + s + ".facture f SET f.statut = 'EN_RETARD'"
-                                 + " WHERE f.statut IN ('IMPAYEE', 'EMISE') AND f.date_echeance < CURDATE()"
+                                 + " WHERE f.statut IN ('IMPAYEE', 'PARTIELLE', 'EMISE') AND f.date_echeance < CURDATE()"
                                  + " AND f.montant_ht > COALESCE((SELECT SUM(p.montant) FROM " + s + ".paiement p"
                                  + "   WHERE p.facture_id = f.id_facture), 0)")) {
                 int nombre = requete.executeUpdate();
                 if (nombre > 0) {
                     log.info("{} facture(s) passée(s) en retard pour {}", nombre, schema);
+                    changementsDirects.signaler("FACTURES", schema, null, null);
                     notificationsLaboratoire.notifierApresCommit(RoleUtilisateur.ACCUEIL, laboratoireId,
                             "FACTURES_EN_RETARD", nombre + " facture(s) en retard",
                             "Leur échéance est dépassée et elles ne sont pas réglées.", "/app/caisse");

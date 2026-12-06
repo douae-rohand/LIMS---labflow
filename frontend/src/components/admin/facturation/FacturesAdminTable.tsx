@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/lab";
 import { messageErreurFacturesAdmin, type FactureAdminDto } from "@/api/facturesAdmin";
+import { classeStatutFacture, libelleStatutFacture } from "@/lib/statuts";
 
 type ColTriFacture = "numero" | "date";
 type DirectionTri = "asc" | "desc";
@@ -119,17 +120,8 @@ export function FacturesAdminTable({
                 <td className="break-words px-1.5 py-3 text-xs sm:px-3 sm:text-sm" title={facture.clientNom ?? undefined}>{facture.clientNom ?? "—"}</td>
                 <td className="break-words px-1.5 py-3 text-right text-xs sm:px-3 sm:text-sm">{facture.montantHt.toFixed(2)} MAD<span className="block text-[11px] text-muted-foreground">commission {facture.montantCommission.toFixed(2)} ({facture.tauxCommission} %)</span></td>
                 <td className="px-1.5 py-3 text-xs sm:px-3 sm:text-sm">
-                  <span className={`inline-block rounded-full px-1.5 py-1 text-[10px] font-medium sm:px-3 sm:text-xs ${
-                    facture.statut === "PAYEE"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : facture.statut === "ANNULEE"
-                        ? "bg-slate-200 text-slate-700"
-                      : facture.statut === "EN_RETARD"
-                        ? "bg-rose-100 text-rose-800"
-                        : "bg-amber-100 text-amber-800"
-                  }`}>
-                    {facture.statut === "PAYEE" ? "Payée" : facture.statut === "ANNULEE" ? "Annulée"
-                      : facture.statut === "EN_RETARD" ? "En retard" : "Impayée"}
+                  <span className={`inline-block rounded-full px-1.5 py-1 text-[10px] font-medium sm:px-3 sm:text-xs ${classeStatutFacture(facture.statut)}`}>
+                    {libelleStatutFacture(facture.statut)}
                   </span>
                 </td>
               </tr>
@@ -141,10 +133,10 @@ export function FacturesAdminTable({
       <div className="mt-4 flex items-center justify-between">
         <p className="text-sm text-muted-foreground">Page {page} sur {totalPages}</p>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={onPrevious} icon={<ChevronLeft className="size-4" aria-hidden="true" />} iconPosition="left">
+          <Button variant="secondary" size="sm" disabled={page <= 1} onClick={onPrevious} icon={<ChevronLeft className="size-4" aria-hidden="true" />} iconPosition="left">
             Précédent
           </Button>
-          <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={onNext} icon={<ChevronRight className="size-4" aria-hidden="true" />} iconPosition="right">
+          <Button variant="secondary" size="sm" disabled={page >= totalPages} onClick={onNext} icon={<ChevronRight className="size-4" aria-hidden="true" />} iconPosition="right">
             Suivant
           </Button>
         </div>

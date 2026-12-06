@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import apiClient from "./api/axios";
 import { restoreSession } from "./api/restoreSession";
 import { getRouter } from "./router";
+import { activerTableauxMobiles } from "./lib/tableauxMobiles";
 import "./styles.css";
 
 const queryClient = new QueryClient();
@@ -29,6 +30,7 @@ apiClient.setOnPasswordChangeRequired(() => {
 // Si le cookie refresh_token est présent et valide, la session est restaurée.
 // Sinon, l'utilisateur reste non connecté (état initial normal).
 restoreSession().finally(() => {
+  activerTableauxMobiles();
   createRoot(rootEl).render(
     <StrictMode>
       <RouterProvider router={router} />

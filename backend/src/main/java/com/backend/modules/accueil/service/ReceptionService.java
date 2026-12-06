@@ -88,6 +88,7 @@ public class ReceptionService {
     private final EmailService emailService;
     private final EtiquettesPdfService etiquettesPdfService;
     private final com.backend.modules.plateforme.repository.LaboratoireRepository laboratoireRepository;
+    private final com.backend.common.util.Numeroteur numeroteur;
 
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendUrl;
@@ -143,12 +144,18 @@ public class ReceptionService {
     /** Étiquettes code-barres des échantillons reçus d'une demande (planche A4). */
     @Transactional(readOnly = true)
     public CaisseService.FichierRecu etiquettes(Long demandeId, Long echantillonId, EtiquettesPdfService.Format format) {
+        return etiquettes(demandeId, echantillonId, null, format);
+    }
+
+    public CaisseService.FichierRecu etiquettes(Long demandeId, Long echantillonId, List<Long> echantillonIds,
+                                                EtiquettesPdfService.Format format) {
         List<LigneEssai> lignes = receptionRepository.lignesDeLaDemande(demandeId);
         if (lignes.isEmpty()) {
             throw new ResourceNotFoundException("Demande", "id", demandeId);
         }
         List<Echantillon> echantillons = receptionRepository.echantillonsDeLaDemande(demandeId).stream()
                 .filter(e -> echantillonId == null || e.getId().equals(echantillonId))
+                .filter(e -> echantillonIds == null || echantillonIds.isEmpty() || echantillonIds.contains(e.getId()))
                 .toList();
         if (echantillons.isEmpty()) {
             if (echantillonId != null) {
@@ -229,8 +236,11 @@ public class ReceptionService {
 
         Instant maintenant = Instant.now();
         String prefixe = "ECH-" + LocalDate.now(FUSEAU).format(MOIS) + "-";
-        Integer dernier = receptionRepository.dernierNumero(prefixe + "%");
-        int numero = dernier == null ? 0 : dernier;
+        // Numéros réservés d'un bloc : deux réceptions simultanées ne reçoivent pas les mêmes.
+        int numero = numeroteur.reserver(prefixe, Math.max(request.echantillons().size(), 1), () -> {
+            Integer dernier = receptionRepository.dernierNumero(prefixe + "%");
+            return dernier == null ? 0 : dernier;
+        }) - 1;
         List<String> nonConformes = new ArrayList<>();
         Set<Long> techniciens = new HashSet<>();
         int recus = 0;
@@ -318,9 +328,17 @@ public class ReceptionService {
                 .count();
         EtatReception etat = enAttente == 0 ? EtatReception.COMPLETE
                 : recues > 0 || nonConformes > 0 ? EtatReception.PARTIELLE : EtatReception.A_RECEVOIR;
+        // Analyses encore en attente dont le seul échantillon reçu est non conforme : un nouveau prélèvement est attendu.
+        Instant nouveauPrelevementDepuis = realisables.stream()
+                .filter(ReceptionService::aRecevoir)
+                .map(LigneEssai::getEchantillon)
+                .filter(e -> e != null && Boolean.FALSE.equals(e.getConformite()) && e.getDateReception() != null)
+                .map(e -> e.getDateReception())
+                .min(Comparator.naturalOrder())
+                .orElse(null);
         return new DemandeReceptionDto(d.getId(), d.getNumero(), d.getTitre(), nomClient(d, noms), nomPatient(d),
                 d.getStatut(), d.getDateDecision(), dernieres.get(d.getId()), realisables.size(), enAttente, recues,
-                nonConformes, etat);
+                nonConformes, etat, nouveauPrelevementDepuis);
     }
 
     private static Instant activite(DemandeReceptionDto d) {

@@ -59,7 +59,8 @@ public class JournalAuditService {
         if (objet != null && objet.startsWith("lims_")) {
             int slashIndex = objet.indexOf('/');
             if (slashIndex > 0) {
-                String nomSchema = objet.substring(5, slashIndex); // "lims_" est le préfixe
+                // nom_schema complet (« lims_atlas ») : c'est la valeur stockée dans laboratoire.nom_schema
+                String nomSchema = objet.substring(0, slashIndex);
                 try {
                     Laboratoire labo = laboratoireRepository.findByNomSchema(nomSchema).orElse(null);
                     if (labo != null) {
@@ -99,15 +100,42 @@ public class JournalAuditService {
     public void enregistrerEchec(String action, String nomEntite, Long idEntite, String acteurEmail,
                                  String valeurAvant, String valeurApres, String motif) {
         String objet = idEntite == null ? nomEntite : nomEntite + "#" + idEntite;
-        ecriture.persister(action, objet, commeJson(valeurAvant), commeJson(valeurApres), motif,
+        ecriture.persister(action, qualifier(objet), commeJson(valeurAvant), commeJson(valeurApres), motif,
                 acteurEmail, Instant.now(), null);
     }
 
     private void planifier(String action, String objet, String valeurAvant, String valeurApres,
                            String motif, String acteurEmail, Instant dateAction, Long laboratoireId) {
         Instant quand = dateAction == null ? Instant.now() : dateAction;
+        String objetQualifie = qualifier(objet);
         ApresCommit.executer(() -> ecriture.persister(
-                action, objet, valeurAvant, valeurApres, motif, acteurEmail, quand, laboratoireId));
+                action, objetQualifie, valeurAvant, valeurApres, motif, acteurEmail, quand, laboratoireId));
+    }
+
+    /** Objets stockés dans la base d'un laboratoire : leur identifiant n'a de sens qu'avec le schéma. */
+    private static final java.util.Set<String> TYPES_LABORATOIRE = java.util.Set.of(
+            "Demande", "LigneEssai", "Echantillon", "Rapport", "Facture", "Paiement", "Avoir",
+            "Essai", "Domaine", "Lot", "Produit", "MouvementStock", "Patient", "Client",
+            "Planification", "Validation", "NonConformite", "EnqueteSatisfaction", "PieceJointe");
+
+    /**
+     * Format unique {@code <schéma>/<Type>#<id>} pour les objets d'un laboratoire. Le schéma est lu
+     * dans le contexte de la requête, au moment de l'appel (avant le passage en arrière-plan).
+     */
+    static String qualifier(String objet) {
+        if (objet == null || objet.indexOf('/') >= 0) {
+            return objet;
+        }
+        int diese = objet.indexOf('#');
+        String type = diese > 0 ? objet.substring(0, diese) : objet;
+        if (!TYPES_LABORATOIRE.contains(type)) {
+            return objet;
+        }
+        String schema = TenantContext.getCurrentTenant();
+        if (schema == null || !schema.matches("lims_[a-z0-9_]+") || "lims_central".equals(schema)) {
+            return objet;
+        }
+        return schema + "/" + objet;
     }
 
     private static String emailActeur(Utilisateur utilisateur) {

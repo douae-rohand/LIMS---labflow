@@ -51,10 +51,12 @@ public class AccueilController {
     public ResponseEntity<byte[]> etiquettes(
             @PathVariable Long demandeId,
             @org.springframework.web.bind.annotation.RequestParam(required = false) Long echantillonId,
+            // Échantillons à imprimer (ceux que l'on vient de recevoir) ; tous si absent
+            @org.springframework.web.bind.annotation.RequestParam(required = false) java.util.List<Long> echantillonIds,
             @org.springframework.web.bind.annotation.RequestParam(required = false)
             com.backend.modules.accueil.service.EtiquettesPdfService.Format format) {
         com.backend.modules.accueil.service.CaisseService.FichierRecu fichier =
-                receptionService.etiquettes(demandeId, echantillonId, format);
+                receptionService.etiquettes(demandeId, echantillonId, echantillonIds, format);
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,

@@ -19,4 +19,10 @@ public class LandingStatistiquesDto {
     private long nombreLaboratoiresActifs;
     /** Nombre de valeurs de {@link com.backend.modules.demande.entity.StatutDemande}. */
     private long nombreStatutsDemande;
+    /** Analyses proposées au catalogue actif des laboratoires publiés. */
+    private long nombreAnalyses;
+    /** Villes distinctes des laboratoires publiés. */
+    private long nombreVilles;
+    /** Domaines d'analyse distincts proposés. */
+    private long nombreDomaines;
 }

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Building2, LayoutDashboard, LogOut, ScrollText, Settings, UserRound, Users } from "lucide-react";
+import { Building2, HandCoins, LayoutDashboard, LogOut, ScrollText, Settings, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/lab";
 import { Toaster } from "@/components/ui/sonner";
@@ -51,6 +51,7 @@ export function SuperAdminShell({
             <p className="px-2 pb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Plateforme</p>
             <Lien to="/app/tableau-de-bord" icone={<LayoutDashboard className="size-4" aria-hidden="true" />} libelle="Tableau de bord" />
             <Lien to="/app/gestion-laboratoires" search={{ onglet: "laboratoires" }} icone={<Building2 className="size-4" aria-hidden="true" />} libelle="Laboratoires" />
+            <Lien to="/app/commissions" icone={<HandCoins className="size-4" aria-hidden="true" />} libelle="À facturer" />
             <Lien to="/app/utilisateurs" icone={<Users className="size-4" aria-hidden="true" />} libelle="Administrateurs" />
             <Lien to="/app/journal-audit" icone={<ScrollText className="size-4" aria-hidden="true" />} libelle="Journal d'audit" />
             <Lien to="/app/parametres-plateforme" icone={<Settings className="size-4" aria-hidden="true" />} libelle="Paramètres" />
@@ -86,6 +87,7 @@ export function SuperAdminShell({
           <nav className="flex gap-1 overflow-x-auto border-b border-brand-900/10 bg-card px-3 py-2 md:hidden" aria-label="Navigation">
             <Lien to="/app/tableau-de-bord" icone={<LayoutDashboard className="size-4" aria-hidden="true" />} libelle="Tableau de bord" />
             <Lien to="/app/gestion-laboratoires" search={{ onglet: "laboratoires" }} icone={<Building2 className="size-4" aria-hidden="true" />} libelle="Laboratoires" />
+            <Lien to="/app/commissions" icone={<HandCoins className="size-4" aria-hidden="true" />} libelle="Commissions" />
             <Lien to="/app/utilisateurs" icone={<Users className="size-4" aria-hidden="true" />} libelle="Administrateurs" />
             <Lien to="/app/journal-audit" icone={<ScrollText className="size-4" aria-hidden="true" />} libelle="Journal" />
             <Lien to="/app/parametres-plateforme" icone={<Settings className="size-4" aria-hidden="true" />} libelle="Paramètres" />
@@ -106,7 +108,7 @@ function Lien({
   icone,
   libelle,
 }: {
-  to: "/app/tableau-de-bord" | "/app/gestion-laboratoires" | "/app/utilisateurs" | "/app/journal-audit" | "/app/parametres-plateforme" | "/app/profil";
+  to: "/app/tableau-de-bord" | "/app/gestion-laboratoires" | "/app/commissions" | "/app/utilisateurs" | "/app/journal-audit" | "/app/parametres-plateforme" | "/app/profil";
   search?: { onglet: "laboratoires" };
   icone: ReactNode;
   libelle: string;

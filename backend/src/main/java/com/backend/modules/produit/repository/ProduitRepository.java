@@ -24,6 +24,9 @@ public interface ProduitRepository extends JpaRepository<Produit, Long> {
     @Query("SELECT p FROM Produit p WHERE (SELECT COALESCE(SUM(l.quantite), 0) FROM Lot l WHERE l.produit.id = p.id AND l.statut = 'DISPONIBLE' AND l.peremption > CURRENT_DATE) = 0")
     List<Produit> findProduitsEnRupture();
 
-    @Query("SELECT u.id, u.nom, u.prenom, u.email, r.code, l.raisonSociale FROM Utilisateur u JOIN u.role r LEFT JOIN u.laboratoire l WHERE r.code IN ('RESPONSABLE', 'TECHNICIEN', 'ACCUEIL') ORDER BY u.nom")
-    org.springframework.data.domain.Page<Object[]> listeEmployes(org.springframework.data.domain.Pageable pageable);
+    /** Employés d'un seul laboratoire : l'export d'un administrateur ne doit jamais montrer les autres. */
+    @Query("SELECT u.id, u.nom, u.prenom, u.email, r.code, l.raisonSociale FROM Utilisateur u JOIN u.role r JOIN u.laboratoire l WHERE l.id = :laboratoireId AND r.code IN ('RESPONSABLE', 'TECHNICIEN', 'ACCUEIL') ORDER BY u.nom")
+    org.springframework.data.domain.Page<Object[]> listeEmployes(
+            @org.springframework.data.repository.query.Param("laboratoireId") Long laboratoireId,
+            org.springframework.data.domain.Pageable pageable);
 }

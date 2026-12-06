@@ -45,7 +45,7 @@ export function messageErreurSatisfactionAdmin(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 429) return "Trop de tentatives, réessayez dans un instant.";
     if (error.status === 403) return "Accès refusé.";
-    if (error.status === 0 || error.message === "Network Error") return "Serveur indisponible.";
+    if (error.status === 0 || error.message === "Network Error") return error.message;
     if (error.status === 400) return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();
     if (typeof error.message === "string" && error.message.trim().length > 0) {
       return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();

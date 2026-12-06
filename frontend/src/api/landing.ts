@@ -26,12 +26,22 @@ export type LaboratoirePublic = {
   statut: string;
   latitude?: number | null;
   longitude?: number | null;
+  /** Sept plages HH:MM-HH:MM du lundi au dimanche, séparées par des points-virgules (vide = fermé). */
+  horaires?: string | null;
+  /** Domaines d analyse du catalogue actif. */
+  domaines?: string[] | null;
+  nombreAnalyses?: number | null;
+  tarifMin?: number | null;
+  tarifMax?: number | null;
 };
 
 export type LandingStatistiques = {
   nombreRoles: number;
   nombreLaboratoiresActifs: number;
   nombreStatutsDemande: number;
+  nombreAnalyses?: number;
+  nombreVilles?: number;
+  nombreDomaines?: number;
 };
 
 export type LandingPublic = {

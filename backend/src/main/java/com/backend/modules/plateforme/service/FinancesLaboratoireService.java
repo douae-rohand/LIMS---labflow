@@ -162,6 +162,69 @@ public class FinancesLaboratoireService {
         }
     }
 
+    /** Indicateurs de la fiche laboratoire (Super Administrateur), calculés à ce jour. */
+    public record IndicateursLaboratoire(
+            long demandes,
+            long demandesEnCours,
+            long demandesMois,
+            long employes,
+            BigDecimal chiffreAffaires,
+            BigDecimal chiffreAffairesMois,
+            BigDecimal encaisse,
+            BigDecimal commissionDue,
+            BigDecimal commissionAPercevoir) {
+    }
+
+    public IndicateursLaboratoire indicateurs(Long laboratoireId) {
+        Laboratoire laboratoire = laboratoireRepository.findById(laboratoireId)
+                .orElseThrow(() -> new ResourceNotFoundException("Laboratoire", "id", laboratoireId));
+        String schema = laboratoire.getNomSchema();
+        if (schema == null || !schema.matches("lims_[a-z0-9_]+")) {
+            throw new BusinessRuleException("SCHEMA_INVALIDE", "Le schéma du laboratoire est invalide.");
+        }
+        BigDecimal tauxCourant = parametrePlateformeService.tauxCommission();
+        String d = "`" + schema + "`.demande";
+        String f = "`" + schema + "`.facture";
+        String p = "`" + schema + "`.paiement";
+        LocalDate debutMois = LocalDate.now(ZONE).withDayOfMonth(1);
+        String finis = com.backend.modules.demande.entity.StatutDemande.noms(List.of(
+                        com.backend.modules.demande.entity.StatutDemande.TERMINEE,
+                        com.backend.modules.demande.entity.StatutDemande.REFUSEE,
+                        com.backend.modules.demande.entity.StatutDemande.ANNULEE))
+                .stream().map(s -> "'" + s.replace("'", "") + "'").collect(java.util.stream.Collectors.joining(", "));
+        try (Connection connexion = registry.getCentral().getConnection()) {
+            Map<String, Object> demandes = ligne(connexion, "SELECT COUNT(*) total,"
+                    + " COALESCE(SUM(CASE WHEN statut NOT IN (" + finis + ") THEN 1 ELSE 0 END), 0) en_cours,"
+                    + " COALESCE(SUM(CASE WHEN date_soumission >= ? THEN 1 ELSE 0 END), 0) mois FROM " + d,
+                    debutMois.atStartOfDay());
+            long employes = ((Number) ligne(connexion,
+                    "SELECT COUNT(*) v FROM utilisateur WHERE laboratoire_id = ? AND actif = 1", laboratoireId).get("v")).longValue();
+            Map<String, Object> factures = ligne(connexion, "SELECT COALESCE(SUM(montant_ht), 0) ca,"
+                    + " COALESCE(SUM(CASE WHEN date_facture >= ? THEN montant_ht ELSE 0 END), 0) ca_mois,"
+                    + " COALESCE(SUM(" + commission("montant_ht", "taux_commission") + "), 0) commission"
+                    + " FROM " + f + " WHERE statut <> 'ANNULEE'", debutMois, tauxCourant);
+            BigDecimal encaisse = decimal(ligne(connexion, "SELECT COALESCE(SUM(pa.montant), 0) v FROM " + p + " pa", new Object[0]).get("v"));
+            String reste = "fa.montant_ht - COALESCE(pa.paye, 0)";
+            BigDecimal aPercevoir = decimal(ligne(connexion, "SELECT COALESCE(SUM(" + commission(reste, "fa.taux_commission")
+                    + "), 0) v FROM " + f + " fa LEFT JOIN (SELECT facture_id, SUM(montant) paye FROM " + p
+                    + " GROUP BY facture_id) pa ON pa.facture_id = fa.id_facture WHERE fa.statut NOT IN ('PAYEE', 'ANNULEE')",
+                    tauxCourant).get("v"));
+            return new IndicateursLaboratoire(
+                    ((Number) demandes.get("total")).longValue(),
+                    ((Number) demandes.get("en_cours")).longValue(),
+                    ((Number) demandes.get("mois")).longValue(),
+                    employes,
+                    arrondi(decimal(factures.get("ca"))),
+                    arrondi(decimal(factures.get("ca_mois"))),
+                    arrondi(encaisse),
+                    arrondi(decimal(factures.get("commission"))),
+                    arrondi(aPercevoir.max(BigDecimal.ZERO)));
+        } catch (SQLException ex) {
+            throw new BusinessRuleException("INDICATEURS_INDISPONIBLES",
+                    "Les indicateurs du laboratoire sont illisibles (" + ex.getMessage() + ").");
+        }
+    }
+
     /** Regroupement demandé, sinon choisi selon la durée : jour (≤ 31 j), semaine (≤ 6 mois), mois. */
     private static Regroupement regroupement(String demande, LocalDate debut, LocalDate fin) {
         if (demande != null && !demande.isBlank()) {

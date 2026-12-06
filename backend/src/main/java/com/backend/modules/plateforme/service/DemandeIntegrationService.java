@@ -96,6 +96,7 @@ public class DemandeIntegrationService {
     private final ParametrePlateformeService parametrePlateformeService;
     private final NotificationService notificationService;
     private final ObjectMapper objectMapper;
+    private final com.backend.common.audit.JournalAuditRepository journalAuditRepository;
 
     @Value("${app.integration.max-file-size-bytes:10485760}")
     private long tailleMaxOctets;
@@ -887,6 +888,11 @@ public class DemandeIntegrationService {
         return dto;
     }
 
+    /**
+     * Fil chronologique complet des échanges : réception, chaque demande de compléments (avec son
+     * message), chaque document déposé ou remplacé, chaque réception de compléments, puis la décision.
+     * Les étapes sont lues dans le journal d'audit ; les dates du dossier complètent ce qui n'y est pas.
+     */
     private List<HistoriqueDecisionDto> construireHistorique(DemandeIntegration demande) {
         List<HistoriqueDecisionDto> evenements = new ArrayList<>();
         evenements.add(HistoriqueDecisionDto.builder()
@@ -894,21 +900,54 @@ public class DemandeIntegrationService {
                 .date(demande.getDateDemande())
                 .detail(null)
                 .build());
-        if (demande.getDateDemandeComplements() != null) {
+        java.util.Set<String> vus = new java.util.HashSet<>();
+        List<com.backend.common.audit.JournalAudit> entrees = journalAuditRepository.findByObjet(
+                        "DemandeIntegration#" + demande.getId(),
+                        org.springframework.data.domain.PageRequest.of(0, 200,
+                                org.springframework.data.domain.Sort.by("dateAction").ascending()))
+                .getContent();
+        for (com.backend.common.audit.JournalAudit entree : entrees) {
+            String action = entree.getAction() == null ? "" : entree.getAction();
+            String libelle = switch (action) {
+                case "DEMANDER_COMPLEMENTS_INTEGRATION" -> "Compléments demandés";
+                case "RECEVOIR_COMPLEMENTS_INTEGRATION" -> "Compléments reçus";
+                case "AJOUTER_DOCUMENT_INTEGRATION" -> "Document déposé";
+                case "REMPLACER_DOCUMENT_INTEGRATION" -> "Document remplacé";
+                case "ACCEPTER_DEMANDE_INTEGRATION" -> "Demande acceptée";
+                case "REFUSER_DEMANDE_INTEGRATION" -> "Demande refusée";
+                default -> null;
+            };
+            if (libelle == null) {
+                continue;
+            }
+            vus.add(action);
+            String detail = entree.getMotif();
+            if (action.endsWith("DOCUMENT_INTEGRATION")) {
+                detail = champJson(entree.getValeurApres(), "fichier");
+            }
+            evenements.add(HistoriqueDecisionDto.builder()
+                    .evenement(libelle)
+                    .date(entree.getDateAction())
+                    .detail(detail == null || detail.isBlank() ? null : detail)
+                    .auteur(entree.getUtilisateur() == null ? null : entree.getUtilisateur().getNomComplet())
+                    .build());
+        }
+        // Dossiers plus anciens que le journal : les dates du dossier font foi.
+        if (demande.getDateDemandeComplements() != null && !vus.contains("DEMANDER_COMPLEMENTS_INTEGRATION")) {
             evenements.add(HistoriqueDecisionDto.builder()
                     .evenement("Compléments demandés")
                     .date(demande.getDateDemandeComplements())
                     .detail(demande.getComplementsDemandes())
                     .build());
         }
-        if (demande.getDateReceptionComplements() != null) {
+        if (demande.getDateReceptionComplements() != null && !vus.contains("RECEVOIR_COMPLEMENTS_INTEGRATION")) {
             evenements.add(HistoriqueDecisionDto.builder()
                     .evenement("Compléments reçus")
                     .date(demande.getDateReceptionComplements())
-                    .detail(null)
                     .build());
         }
-        if (demande.getDateTraitement() != null) {
+        if (demande.getDateTraitement() != null && !vus.contains("ACCEPTER_DEMANDE_INTEGRATION")
+                && !vus.contains("REFUSER_DEMANDE_INTEGRATION")) {
             StatutIntegration decision = StatutIntegration.depuis(demande.getStatut());
             String evenement = decision == StatutIntegration.ACCEPTEE
                     ? "Demande acceptée"
@@ -921,7 +960,21 @@ public class DemandeIntegrationService {
                     .detail(demande.getMotifRefus())
                     .build());
         }
+        evenements.sort(java.util.Comparator.comparing(HistoriqueDecisionDto::getDate,
+                java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())));
         return evenements;
+    }
+
+    private String champJson(String json, String champ) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode noeud = objectMapper.readTree(json).get(champ);
+            return noeud == null || noeud.isNull() ? null : noeud.asText();
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private DocumentIntegrationDto toDocumentDto(DocumentIntegration doc, TypeDocumentIntegration type) {

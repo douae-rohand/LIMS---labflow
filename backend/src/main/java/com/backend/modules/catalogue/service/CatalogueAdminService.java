@@ -177,11 +177,7 @@ public class CatalogueAdminService {
         Essai essai = essaiRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Essai", "id", id));
 
-        if (ligneEssaiRepository.existsByEssaiId(id)) {
-            throw new BusinessRuleException("ESSAI_UTILISE",
-                    "Cet essai est utilisé dans des lignes d'essai et ne peut être que désactivé");
-        }
-
+        // Un essai déjà utilisé se désactive : il disparaît du catalogue, les demandes existantes le gardent.
         String valeurAvant = "{\"tarif\": " + essai.getTarif() + ", \"actif\": " + essai.getActif() + "}";
         essai.setActif(false);
         essai = essaiRepository.save(essai);
@@ -200,12 +196,13 @@ public class CatalogueAdminService {
 
         if (ligneEssaiRepository.existsByEssaiId(id)) {
             throw new BusinessRuleException("ESSAI_UTILISE",
-                    "Cet essai est utilisé dans des lignes d'essai et ne peut être supprimé");
+                    "Cet essai est utilisé dans des demandes : désactivez-le au lieu de le supprimer");
         }
 
-        if (tenantExecutor.inCentral(() -> panierRepository.existsByEssaiId(id))) {
+        Long laboratoireId = SecurityUtils.principalCourant().getLaboratoireId();
+        if (tenantExecutor.inCentral(() -> panierRepository.existsByEssaiIdEtLaboratoire(id, laboratoireId))) {
             throw new BusinessRuleException("ESSAI_UTILISE",
-                    "Cet essai est utilisé dans des paniers et ne peut être supprimé");
+                    "Cet essai est dans des paniers de clients : désactivez-le au lieu de le supprimer");
         }
 
         essaiRepository.delete(essai);

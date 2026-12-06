@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { causeErreur } from "@/lib/erreurs";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -428,7 +429,7 @@ function InscriptionPage() {
       setSucces(true);
     } catch (err) {
       if (!(err instanceof ApiError)) {
-        setError("root", { message: "Serveur indisponible, réessayez." });
+        setError("root", { message: causeErreur(err) });
         return;
       }
       if (err.status === 429) {
@@ -453,10 +454,10 @@ function InscriptionPage() {
         return;
       }
       if (err.status === 0 || err.status === 503) {
-        setError("root", { message: "Serveur indisponible, réessayez." });
+        setError("root", { message: causeErreur(err) });
         return;
       }
-      setError("root", { message: "Une erreur est survenue. Veuillez réessayer." });
+      setError("root", { message: causeErreur(err) });
     }
   };
 

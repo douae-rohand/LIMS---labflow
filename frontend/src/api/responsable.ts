@@ -107,6 +107,17 @@ export interface RapportTravail {
   dateEmission?: string | null;
   dateSignature?: string | null;
   signataire?: string | null;
+  /** Version du rapport (2 et plus : version corrigée). */
+  version?: number | null;
+  dateEnvoi?: string | null;
+}
+
+/** Analyse figurant dans un rapport, à cocher pour une correction. */
+export interface AnalyseRapport {
+  ligneEssaiId: number;
+  essai: string;
+  resultat?: string | null;
+  unite?: string | null;
 }
 
 // ------------------------------------------------------------- suivi
@@ -126,6 +137,11 @@ export async function listerAnalyses(filtre?: FiltreAnalyses): Promise<AnalyseTr
 export async function listerTechniciens(): Promise<TechnicienCharge[]> {
   const res = await apiClient.get<ApiResponse<TechnicienCharge[]>>("/planifications/techniciens");
   return res.data;
+}
+
+/** Clôt une analyse non démarrée dont l'échantillon manque ou est non conforme. */
+export async function declarerNonRealisable(ligneId: number, motif: string): Promise<void> {
+  await apiClient.post(`/planifications/analyses/${ligneId}/non-realisable`, { motif });
 }
 
 export async function affecterAnalyses(
@@ -214,6 +230,19 @@ export async function renvoyerRapport(rapportId: number): Promise<void> {
 export async function envoyerRapport(rapportId: number): Promise<RapportTravail> {
   const res = await apiClient.post<ApiResponse<RapportTravail>>(`/rapports/${rapportId}/envoyer`);
   return res.data;
+}
+
+export async function listerAnalysesRapport(rapportId: number): Promise<AnalyseRapport[]> {
+  const res = await apiClient.get<ApiResponse<AnalyseRapport[]>>(`/rapports/${rapportId}/analyses`);
+  return res.data;
+}
+
+/**
+ * Ouvre une version corrigée : le rapport est archivé et les analyses cochées repartent chez le
+ * technicien. La prochaine signature émet la version suivante (« annule et remplace »).
+ */
+export async function reviserRapport(rapportId: number, motif: string, lignes: number[]): Promise<void> {
+  await apiClient.post<ApiResponse<null>>(`/rapports/${rapportId}/reviser`, { motif, lignes });
 }
 
 export async function telechargerRapport(rapportId: number, numero: string): Promise<void> {

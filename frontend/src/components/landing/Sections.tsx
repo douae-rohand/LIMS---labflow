@@ -8,6 +8,9 @@ import {
   ClipboardList,
   Crown,
   FileSignature,
+  FlaskConical,
+  Layers,
+  MapPin,
   Microscope,
   ShieldCheck,
   UserCog,
@@ -116,16 +119,26 @@ export function Stats() {
         skeleton={<StatsSkeleton />}
       >
         {statistiques && (
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard
               value={statistiques.nombreLaboratoiresActifs}
-              label="laboratoires actifs"
+              label={statistiques.nombreLaboratoiresActifs > 1 ? "laboratoires actifs" : "laboratoire actif"}
               icon={Building2}
             />
             <StatCard
-              value={statistiques.nombreRoles}
-              label="rôles utilisateurs"
-              icon={Users}
+              value={statistiques.nombreAnalyses ?? 0}
+              label="analyses proposées"
+              icon={FlaskConical}
+            />
+            <StatCard
+              value={statistiques.nombreDomaines ?? 0}
+              label="domaines d'analyse"
+              icon={Layers}
+            />
+            <StatCard
+              value={statistiques.nombreVilles ?? 0}
+              label={(statistiques.nombreVilles ?? 0) > 1 ? "villes couvertes" : "ville couverte"}
+              icon={MapPin}
             />
           </div>
         )}

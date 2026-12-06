@@ -13,7 +13,7 @@ import java.time.Instant;
 @AllArgsConstructor
 @Entity
 @Table(name = "rapport", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_rapport_numero", columnNames = "numero")
+        @UniqueConstraint(name = "uk_rapport_numero_version", columnNames = {"numero", "version"})
 })
 public class Rapport {
 
@@ -46,4 +46,27 @@ public class Rapport {
 
     @Column(name = "signataire_id")
     private Long signataireId;
+
+    /** Envoi au client (le rapport devient visible dans son espace). */
+    @Column(name = "date_envoi")
+    private Instant dateEnvoi;
+
+    /** Remise au patient au guichet (patient sans compte). */
+    @Column(name = "date_remise")
+    private Instant dateRemise;
+
+    @Column(name = "remis_par")
+    private Long remisPar;
+
+    /** Personne qui a reçu le rapport (le patient ou son représentant). */
+    @Column(name = "remis_a", length = 150)
+    private String remisA;
+
+    /** Version que celle-ci remplace (version corrigée). */
+    @Column(name = "remplace_id")
+    private Long remplaceId;
+
+    /** Motif de la révision, porté par la version remplacée (ARCHIVE). */
+    @Column(name = "motif_revision", length = 500)
+    private String motifRevision;
 }

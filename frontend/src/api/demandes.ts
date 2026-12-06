@@ -159,7 +159,7 @@ export function messageErreurDemande(error: unknown): string {
       }
     }
     if (error.status === 0 || error.message === "Network Error") {
-      return "Serveur indisponible.";
+      return error.message;
     }
     if (typeof error.message === "string" && error.message.trim().length > 0) {
       return error.message.replace(/^\[[A-Z0-9_]+\]\s*/, "").trim();

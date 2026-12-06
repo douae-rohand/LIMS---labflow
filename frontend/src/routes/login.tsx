@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { causeErreur } from "@/lib/erreurs";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -163,8 +164,15 @@ function LoginPage() {
         if (err.status === 401) {
           // Message unique — jamais "email inconnu" vs "mauvais mot de passe"
           setError("root", { message: "Identifiants invalides." });
+        } else if (err.status === 429) {
+          // Trop d'échecs : le serveur bloque l'e-mail ou l'adresse IP pendant 15 minutes.
+          setError("root", {
+            message: err.message || "Trop de tentatives de connexion. Réessayez dans 15 minutes.",
+          });
+        } else if (err.code === "COMPTE_DEMO_DESACTIVE" || err.message.includes("COMPTE_DEMO_DESACTIVE")) {
+          setError("root", { message: "Les comptes de démonstration sont désactivés sur ce serveur." });
         } else if (err.status === 0 || err.status === 503) {
-          setError("root", { message: "Serveur indisponible, réessayez." });
+          setError("root", { message: causeErreur(err) });
         } else if (
           (err.status === 422 || err.status === 403) &&
           err.message.includes('COMPTE_NON_ACTIVE')
@@ -176,13 +184,11 @@ function LoginPage() {
               "(et vos courriers indésirables) ou refaites votre inscription pour recevoir un nouveau lien.",
           });
         } else {
-          setError("root", {
-            message: "Une erreur est survenue. Veuillez réessayer.",
-          });
+          setError("root", { message: causeErreur(err) });
         }
       } else {
         setError("root", {
-          message: "Serveur indisponible, réessayez.",
+          message: causeErreur(err),
         });
       }
     }

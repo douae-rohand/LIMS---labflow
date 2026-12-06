@@ -24,7 +24,7 @@ public class SyntheseTechnicienDto {
     /** Essais en retard (échéance dépassée, non terminés). */
     long enRetardCount;
 
-    /** Essais en ATTENTE_ECHANTILLON. */
+    /** Essais non démarrés dont l'échantillon n'est pas encore reçu conforme. */
     long enAttenteEchantillonCount;
 
     /** Essais TERMINÉ sur les 7 derniers jours. */

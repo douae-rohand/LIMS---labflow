@@ -49,6 +49,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class FacturationAdminService {
 
     private final FactureRepository factureRepository;
+    private final com.backend.common.util.Numeroteur numeroteur;
     private final FactureLigneRepository factureLigneRepository;
     private final PaiementRepository paiementRepository;
     private final DemandeRepository demandeRepository;
@@ -229,7 +230,8 @@ public class FacturationAdminService {
 
     @Transactional
     public FactureAdminDto enregistrerPaiement(Long id, EnregistrerPaiementRequest request) {
-        Facture facture = factureRepository.findById(id)
+        // Verrou : sans lui, deux clics simultanés enregistraient deux fois le reste à payer.
+        Facture facture = factureRepository.verrouiller(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Facture", "id", id));
 
         BigDecimal dejaPaye = paiementRepository.sumByFactureId(id);
@@ -257,10 +259,11 @@ public class FacturationAdminService {
 
         paiementRepository.save(paiement);
 
+        String statutAvant = facture.getStatut();
         facture.setStatut(StatutFacture.PAYEE.name());
 
         journalAuditService.enregistrer("ENCAISSEMENT_FACTURE", "Facture", facture.getId(),
-                SecurityUtils.principalCourant().getEmail(), "{\"statut\": \"IMPAYEE\"}",
+                SecurityUtils.principalCourant().getEmail(), "{\"statut\": \"" + statutAvant + "\"}",
                 "{\"statut\": \"PAYEE\", \"montant\": " + resteAPayer + "}", null);
 
         return toAdminDto(facture);
@@ -331,8 +334,10 @@ public class FacturationAdminService {
         int annee = maintenant.getYear();
         int mois = maintenant.getMonthValue();
 
-        Integer maxNumero = factureRepository.maxNumeroDuMois(annee, mois);
-        int sequence = (maxNumero == null ? 0 : maxNumero) + 1;
+        int sequence = numeroteur.prochain(String.format("FAC-%04d%02d", annee, mois), () -> {
+            Integer maxNumero = factureRepository.maxNumeroDuMois(annee, mois);
+            return maxNumero == null ? 0 : maxNumero;
+        });
 
         return String.format("FAC-%04d%02d-%03d", annee, mois, sequence);
     }

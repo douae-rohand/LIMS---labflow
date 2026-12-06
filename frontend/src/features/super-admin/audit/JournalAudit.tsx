@@ -17,6 +17,8 @@ import { formaterDate, messageErreur, texte } from "../texte";
 export function JournalAudit() {
   const [acteur, setActeur] = useState("");
   const [acteurDiffere, setActeurDiffere] = useState("");
+  // « Système » : actions automatiques (tâches planifiées, traitements sans utilisateur connecté)
+  const [systeme, setSysteme] = useState(false);
   const [action, setAction] = useState("");
   const [laboratoireId, setLaboratoireId] = useState("");
   const [du, setDu] = useState("");
@@ -31,10 +33,10 @@ export function JournalAudit() {
 
   useEffect(() => {
     setPage(0);
-  }, [acteurDiffere, action, laboratoireId, du, au]);
+  }, [acteurDiffere, systeme, action, laboratoireId, du, au]);
 
   const filtre = {
-    acteur: acteurDiffere || undefined,
+    acteur: systeme ? "@systeme" : acteurDiffere || undefined,
     action: action || undefined,
     laboratoireId: laboratoireId ? Number(laboratoireId) : undefined,
     du: du || undefined,
@@ -59,7 +61,7 @@ export function JournalAudit() {
   const total = journal.data?.totalElements ?? 0;
   const debut = total === 0 ? 0 : page * 10 + 1;
   const fin = Math.min(total, (page + 1) * 10);
-  const filtresActifs = Boolean(acteurDiffere || action || laboratoireId || du || au);
+  const filtresActifs = Boolean(acteurDiffere || systeme || action || laboratoireId || du || au);
 
   async function exporter(format: "csv" | "xlsx" | "pdf") {
     try {
@@ -78,7 +80,7 @@ export function JournalAudit() {
         placeholder="E-mail de l'acteur"
         libelleRecherche="Filtrer par acteur"
         filtresActifs={filtresActifs}
-        onReinitialiser={() => { setActeur(""); setAction(""); setLaboratoireId(""); setDu(""); setAu(""); }}
+        onReinitialiser={() => { setActeur(""); setSysteme(false); setAction(""); setLaboratoireId(""); setDu(""); setAu(""); }}
         formatsExport={[
           { icone: FileSpreadsheet, libelle: "Exporter en Excel", onClick: () => void exporter("xlsx") },
           { icone: Download, libelle: "Exporter en CSV", onClick: () => void exporter("csv") },
@@ -86,6 +88,7 @@ export function JournalAudit() {
         ]}
         puces={[
           ...(acteurDiffere ? [{ libelle: `Recherche : ${acteurDiffere}`, onRetirer: () => setActeur("") }] : []),
+          ...(systeme ? [{ libelle: "Auteur : Système", onRetirer: () => setSysteme(false) }] : []),
           ...(action ? [{ libelle: action, onRetirer: () => setAction("") }] : []),
           ...(laboratoireId ? [{
             libelle: laboratoires.data?.content.find((laboratoire) => String(laboratoire.id) === laboratoireId)?.nom ?? "Laboratoire",
@@ -96,6 +99,15 @@ export function JournalAudit() {
         ]}
         filtres={
           <>
+            <Select
+              value={systeme ? "systeme" : ""}
+              aria-label="Filtrer par auteur"
+              className="xl:w-48"
+              onChange={(event) => setSysteme(event.target.value === "systeme")}
+            >
+              <option value="">Tous les auteurs</option>
+              <option value="systeme">Système (automatique)</option>
+            </Select>
             <Select value={action} aria-label="Filtrer par action" className="xl:w-48" onChange={(event) => setAction(event.target.value)}>
               <option value="">Toutes les actions</option>
               {actions.data?.map((valeur) => (

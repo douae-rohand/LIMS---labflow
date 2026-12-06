@@ -108,8 +108,8 @@ public class RapportClientService {
                 .demandeTitre(demande.getTitre())
                 .version(rapport.getVersion())
                 .dateEmission(rapport.getDateEmission())
-                .telechargeable(StatutRapport.ENVOYE.name().equals(rapport.getStatut())
-                        && rapport.getClePdf() != null)
+                .telechargeable(telechargeable(rapport))
+                .remplace(StatutRapport.ARCHIVE.name().equals(rapport.getStatut()))
                 .build();
     }
 
@@ -126,15 +126,33 @@ public class RapportClientService {
                 .version(rapport.getVersion())
                 .dateEmission(rapport.getDateEmission())
                 .dateSignature(rapport.getDateSignature())
-                .telechargeable(StatutRapport.ENVOYE.name().equals(rapport.getStatut())
-                        && rapport.getClePdf() != null)
+                .telechargeable(telechargeable(rapport))
+                .remplace(StatutRapport.ARCHIVE.name().equals(rapport.getStatut()))
                 .lignes(lignes)
                 .syntheseIa(synthese)
                 .mentionSyntheseIa(synthese == null ? null : MENTION_SYNTHESE_IA)
                 .build();
     }
 
+    /** PDF signé conservé, version en vigueur ou version remplacée qui avait été envoyée. */
+    private static boolean telechargeable(Rapport rapport) {
+        return rapport.getClePdf() != null && (StatutRapport.ENVOYE.name().equals(rapport.getStatut())
+                || StatutRapport.ARCHIVE.name().equals(rapport.getStatut()));
+    }
+
+    /** Contenu figé à la signature s'il existe (sinon, rapports antérieurs : données actuelles). */
     private RapportLigneClientDto toLigne(RapportLigne ligne) {
+        if (ligne.getEssai() != null) {
+            return RapportLigneClientDto.builder()
+                    .ligneEssaiId(ligne.getLigneEssai().getId())
+                    .designation(ligne.getEssai())
+                    .valeur(ligne.getResultat())
+                    .unite(ligne.getUnite())
+                    .conformite(ligne.getConformite() == null ? null
+                            : "Conforme".equals(ligne.getConformite()) ? Boolean.TRUE
+                            : "Non conforme".equals(ligne.getConformite()) ? Boolean.FALSE : null)
+                    .build();
+        }
         return RapportLigneClientDto.builder()
                 .ligneEssaiId(ligne.getLigneEssai().getId())
                 .designation(ligne.getLigneEssai().getEssai().getDesignation())
@@ -151,11 +169,11 @@ public class RapportClientService {
                     .filter(r -> r.getId().equals(rapportId))
                     .findFirst()
                     .orElseThrow(() -> new ResourceNotFoundException("Rapport", "id", rapportId));
-            if (!StatutRapport.ENVOYE.name().equals(rapport.getStatut()) || rapport.getClePdf() == null) {
+            if (!telechargeable(rapport)) {
                 throw new com.backend.common.exception.BusinessRuleException("RAPPORT_NON_TELECHARGEABLE",
                         "Ce rapport n'est pas disponible au téléchargement.");
             }
-            String nom = rapport.getNumero() + ".pdf";
+            String nom = RapportService.nomFichier(rapport);
             try (InputStream contenu = stockageFichierService.telecharger(rapport.getClePdf())) {
                 return new RapportService.FichierRapport(nom, contenu.readAllBytes());
             } catch (IOException ex) {

@@ -33,6 +33,9 @@ public class RapportClientDetailDto {
     /** Toujours {@code false} : aucun stockage PDF (MinIO/OpenPDF hors périmètre). */
     private boolean telechargeable;
 
+    /** Version remplacée par une version corrigée (toujours consultable). */
+    private boolean remplace;
+
     private List<RapportLigneClientDto> lignes;
 
     /** Texte de la synthèse IA, ou {@code null} si absente. */

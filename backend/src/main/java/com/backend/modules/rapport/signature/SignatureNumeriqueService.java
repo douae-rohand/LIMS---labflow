@@ -83,6 +83,15 @@ public class SignatureNumeriqueService {
     @Value("${app.signature.keystore-password:labflow-dev-keystore}")
     private String motDePasseCoffre;
 
+    /** Le mot de passe d'exemple est public : signalé au démarrage (le changer rendrait les coffres existants illisibles). */
+    @jakarta.annotation.PostConstruct
+    void signalerMotDePasseExemple() {
+        if ("labflow-dev-keystore".equals(motDePasseCoffre)) {
+            log.warn("APP_SIGNATURE_KEYSTORE_PASSWORD n'est pas défini : les coffres de certificats "
+                    + "utilisent le mot de passe d'exemple. Définissez-le avant la mise en production.");
+        }
+    }
+
     @Value("${app.signature.tsa-enabled:true}")
     private boolean horodatageActif;
 

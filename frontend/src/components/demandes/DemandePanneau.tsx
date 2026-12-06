@@ -45,7 +45,7 @@ import {
   type DemandeLaboratoire,
   type StatutDemande,
 } from "@/api/demandes";
-import { libelleNonDemarree } from "@/lib/statutAnalyse";
+import { libelleAnalyse, libelleNonDemarree } from "@/lib/statuts";
 import { formatDate, formatDateTime } from "@/components/employes/dateUtils";
 import { StatutDemandeBadge } from "./StatutDemandeBadge";
 import { RefusDemandeModal } from "./RefusDemandeModal";
@@ -337,7 +337,7 @@ export function DemandePanneau({ demandeId, onClose }: DemandePanneauProps) {
                           <p className="mt-1 text-xs text-muted-foreground">
                             {analyse.statut === "ATTENTE_ECHANTILLON"
                               ? libelleNonDemarree(analyse.etatEchantillon, analyse.affectee === true)
-                              : libelleStatut(analyse.statut)} · {formatMontant(analyse.montant ?? analyse.tarif)}
+                              : libelleAnalyse(analyse.statut)} · {formatMontant(analyse.montant ?? analyse.tarif)}
                           </p>
                         </li>
                       ))}

@@ -26,4 +26,8 @@ public class ModifierLaboratoireParametresRequest {
     private String typeLaboratoire;
     private Double latitude;
     private Double longitude;
+    /** Sept plages lundi → dimanche séparées par « ; » (« 08:00-18:00 », vide = fermé). */
+    @Pattern(regexp = "^((([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9])?;){6}(([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9])?$",
+            message = "Horaires invalides : une plage HH:MM-HH:MM par jour, du lundi au dimanche")
+    private String horaires;
 }

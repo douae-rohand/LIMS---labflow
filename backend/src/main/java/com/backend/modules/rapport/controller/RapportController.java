@@ -26,11 +26,13 @@ public class RapportController {
     private final RapportService rapportService;
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('PERM_RAPPORTS_GERER')")
     public ResponseEntity<ApiResponse<RapportDto>> trouverParId(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(rapportService.trouverParId(id)));
     }
 
     @GetMapping("/demande/{demandeId}")
+    @PreAuthorize("hasAuthority('PERM_RAPPORTS_GERER')")
     public ResponseEntity<ApiResponse<Page<RapportDto>>> listerParDemande(
             @PathVariable Long demandeId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
@@ -74,6 +76,29 @@ public class RapportController {
     public ResponseEntity<ApiResponse<RapportTravailDto>> envoyer(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success("Rapport envoyé au client",
                 rapportService.envoyerRapport(id)));
+    }
+
+    @GetMapping("/{id}/analyses")
+    @PreAuthorize("hasAuthority('PERM_RAPPORTS_GERER')")
+    @Operation(summary = "Analyses figurant dans le rapport (choix des analyses à corriger)")
+    public ResponseEntity<ApiResponse<List<RapportService.AnalyseRapport>>> analyses(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(rapportService.analysesDuRapport(id)));
+    }
+
+    @PostMapping("/{id}/reviser")
+    @PreAuthorize("hasRole('RESPONSABLE') and hasAuthority('PERM_RAPPORTS_GERER')")
+    @Operation(summary = "Ouvrir une version corrigée : le rapport est archivé, les analyses choisies repartent en correction")
+    public ResponseEntity<ApiResponse<Void>> reviser(@PathVariable Long id,
+                                                     @jakarta.validation.Valid @RequestBody RevisionRequest request) {
+        rapportService.reviser(id, request.motif(), request.lignes());
+        return ResponseEntity.ok(ApiResponse.success("Révision ouverte : la version corrigée sera émise à la prochaine signature", null));
+    }
+
+    /** Motif de la correction et analyses à refaire (liste vide : correction sans nouveau résultat). */
+    public record RevisionRequest(
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(min = 5, max = 500) String motif,
+            List<Long> lignes) {
     }
 
     @GetMapping("/{id}/pdf")

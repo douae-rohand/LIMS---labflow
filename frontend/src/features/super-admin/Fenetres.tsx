@@ -17,6 +17,12 @@ export function Dialogue({
   children: ReactNode;
 }) {
   const dialogue = useRef<HTMLDivElement>(null);
+  // Dernière fonction de fermeture, sans relancer l'effet : un onFermer recréé à chaque rendu
+  // (saisie dans un champ) ne doit pas remettre le focus sur la fenêtre.
+  const fermer = useRef(onFermer);
+  useEffect(() => {
+    fermer.current = onFermer;
+  }, [onFermer]);
   useEffect(() => {
     if (!ouvert) return;
     const precedent = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -24,7 +30,7 @@ export function Dialogue({
     noeud?.focus();
     const gererClavier = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        onFermer();
+        fermer.current();
         return;
       }
       if (event.key !== "Tab" || !noeud) return;
@@ -47,7 +53,7 @@ export function Dialogue({
       window.removeEventListener("keydown", gererClavier);
       precedent?.focus();
     };
-  }, [ouvert, onFermer]);
+  }, [ouvert]);
 
   if (!ouvert) return null;
 

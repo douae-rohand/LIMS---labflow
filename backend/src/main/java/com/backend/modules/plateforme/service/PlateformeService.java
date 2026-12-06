@@ -103,14 +103,42 @@ public class PlateformeService {
 
     @Transactional(readOnly = true)
     public List<LaboratoirePublicDto> listerLaboratoiresPublics() {
-        return laboratoireRepository.findByStatutOrderByRaisonSocialeAsc(STATUT_ACTIF).stream()
-                .map(this::toPublicDto)
+        return laboratoireRepository.listerPubliables(STATUT_ACTIF).stream()
+                .map(l -> enrichirCatalogue(toPublicDto(l), l.getNomSchema()))
                 .toList();
+    }
+
+    /**
+     * Domaines, nombre d'analyses et fourchette de tarifs du catalogue actif, pour l'annuaire,
+     * la carte et les chiffres de la page d'accueil. Un catalogue illisible laisse ces champs vides.
+     */
+    private LaboratoirePublicDto enrichirCatalogue(LaboratoirePublicDto dto, String schema) {
+        if (schema == null || schema.isBlank()) {
+            return dto;
+        }
+        try {
+            List<Essai> essais = tenantExecutor.inTenant(schema, essaiRepository::findActifsAvecDomaine);
+            dto.setNombreAnalyses(essais.size());
+            dto.setDomaines(essais.stream()
+                    .map(e -> e.getDomaine() != null ? e.getDomaine().getLibelle() : null)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .sorted()
+                    .toList());
+            essais.stream().map(Essai::getTarif).filter(java.util.Objects::nonNull)
+                    .min(java.math.BigDecimal::compareTo).ifPresent(dto::setTarifMin);
+            essais.stream().map(Essai::getTarif).filter(java.util.Objects::nonNull)
+                    .max(java.math.BigDecimal::compareTo).ifPresent(dto::setTarifMax);
+        } catch (RuntimeException ex) {
+            log.warn("Catalogue public illisible pour {} : {}", schema, ex.getMessage());
+        }
+        return dto;
     }
 
     @Transactional(readOnly = true)
     public LaboratoirePublicDto trouverPublicParId(Long id) {
-        return toPublicDto(exigerLaboratoireActif(id));
+        Laboratoire laboratoire = exigerLaboratoireActif(id);
+        return enrichirCatalogue(toPublicDto(laboratoire), laboratoire.getNomSchema());
     }
 
     public List<AnalysePubliqueDto> listerAnalysesPubliques(Long laboratoireId) {
@@ -134,7 +162,7 @@ public class PlateformeService {
     private Laboratoire exigerLaboratoireActif(Long id) {
         Laboratoire lab = laboratoireRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Laboratoire", "id", id));
-        if (!STATUT_ACTIF.equals(lab.getStatut())) {
+        if (!STATUT_ACTIF.equals(lab.getStatut()) || !laboratoireRepository.aPersonnelActif(id)) {
             throw new ResourceNotFoundException("Laboratoire", "id", id);
         }
         return lab;
@@ -160,6 +188,14 @@ public class PlateformeService {
                         .nombreRoles(roles.size())
                         .nombreLaboratoiresActifs(laboratoires.size())
                         .nombreStatutsDemande(statutsDemande.size())
+                        .nombreAnalyses(laboratoires.stream()
+                                .mapToLong(l -> l.getNombreAnalyses() == null ? 0 : l.getNombreAnalyses()).sum())
+                        .nombreVilles(laboratoires.stream().map(LaboratoirePublicDto::getVille)
+                                .filter(v -> v != null && !v.isBlank())
+                                .map(v -> v.trim().toLowerCase(java.util.Locale.ROOT)).distinct().count())
+                        .nombreDomaines(laboratoires.stream()
+                                .flatMap(l -> l.getDomaines() == null ? java.util.stream.Stream.<String>empty() : l.getDomaines().stream())
+                                .distinct().count())
                         .build())
                 .roles(roles)
                 .laboratoires(laboratoires)
@@ -171,7 +207,7 @@ public class PlateformeService {
     public LaboratoirePublicDto trouverPublicParCode(String code) {
         Laboratoire laboratoire = laboratoireRepository.findByCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("Laboratoire", "code", code));
-        if (!STATUT_ACTIF.equals(laboratoire.getStatut())) {
+        if (!STATUT_ACTIF.equals(laboratoire.getStatut()) || !laboratoireRepository.aPersonnelActif(laboratoire.getId())) {
             throw new UnauthorizedTenantException("Le laboratoire '" + code + "' n'est pas sélectionnable");
         }
         return toPublicDto(laboratoire);
@@ -490,6 +526,7 @@ public class PlateformeService {
                 .statut(l.getStatut())
                 .latitude(l.getLatitude())
                 .longitude(l.getLongitude())
+                .horaires(l.getHoraires())
                 .build();
     }
 

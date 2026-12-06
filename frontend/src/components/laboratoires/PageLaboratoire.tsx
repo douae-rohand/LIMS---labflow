@@ -91,6 +91,14 @@ export function PageLaboratoire({
     [router, base, id],
   );
 
+  // « Faire une demande » depuis l'annuaire ou la carte : on arrive sur le catalogue une fois chargé.
+  useEffect(() => {
+    if (lab && analysesQuery.isSuccess && window.location.hash === "#catalogue") {
+      requestAnimationFrame(() =>
+        document.getElementById("catalogue")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }, [lab, analysesQuery.isSuccess]);
+
   // Retour d'une connexion : base/{id}?ajouter={essaiId}
   useEffect(() => {
     if (ajouter === undefined) return;
@@ -146,7 +154,24 @@ export function PageLaboratoire({
                       : "Localisation non renseignée"
                   }
                 />
-                <Badge variant="mint">{lab.statut}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="mint">{lab.statut}</Badge>
+                  {boutonVisible && (
+                    <Button
+                      onClick={() => {
+                        if (estClient && (panierQuery.data?.lignes.length ?? 0) > 0) {
+                          void router.navigate({ to: "/app/panier/$laboratoireId", params: { laboratoireId: String(laboratoireId) } });
+                        } else {
+                          document.getElementById("catalogue")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                    >
+                      {estClient && (panierQuery.data?.lignes.length ?? 0) > 0
+                        ? `Finaliser ma demande (${panierQuery.data?.lignes.length})`
+                        : "Faire une demande"}
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
@@ -168,12 +193,16 @@ export function PageLaboratoire({
                 )}
               </div>
 
-              <section>
+              <section id="catalogue" className="scroll-mt-24">
                 <SectionHeader
                   align="left"
                   eyebrow="Catalogue"
                   title="Analyses proposées"
-                  description="Essais actifs lus dans le schéma de ce laboratoire."
+                  description={
+                    estAnonyme
+                      ? "Ajoutez les analyses à votre panier : vous vous connecterez (ou créerez votre compte) pour envoyer la demande."
+                      : "Ajoutez les analyses à votre panier, puis envoyez la demande au laboratoire."
+                  }
                 />
                 <div className="mt-8">
                   <LandingState

@@ -1,6 +1,7 @@
 package com.backend.modules.plateforme.service;
 
 import com.backend.common.tenant.TenantExecutor;
+import com.backend.integration.minio.StockageFichierService;
 import com.backend.integration.sendgrid.SendGridMailClient;
 import com.backend.integration.smtp.SmtpMailClient;
 import com.backend.modules.plateforme.dto.TableauBordDto;
@@ -16,6 +17,8 @@ import com.backend.modules.utilisateur.repository.UtilisateurRepository;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -38,10 +41,14 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -51,8 +58,15 @@ public class TableauBordService {
     static final String MESSAGE_N8N =
             "Les échecs de workflows n8n ne sont pas enregistrés : l'envoi du webhook journalise l'erreur sans la conserver. Aucune alerte n'est calculée.";
 
+    /** Au-delà, le tableau servi est recalculé en arrière-plan ; la valeur connue reste affichée. */
     private static final Duration CACHE = Duration.ofSeconds(45);
-    private static final Duration TIMEOUT_TENANT = Duration.ofSeconds(3);
+    /** Lecture d'un laboratoire : la requête elle-même est limitée à 2 s (setQueryTimeout). */
+    private static final Duration TIMEOUT_TENANT = Duration.ofSeconds(8);
+    /** Les sondes des services externes ne sont relancées qu'à cette fréquence. */
+    private static final Duration CACHE_SONDES = Duration.ofMinutes(5);
+    /** Attente maximale des sondes pendant un calcul : au-delà, le dernier état connu est affiché. */
+    private static final Duration ATTENTE_SONDES = Duration.ofMillis(1500);
+    static final String ETAT_VERIFICATION = "VERIFICATION";
     private static final int SEUIL_JOURS = 7;
     private static final Pattern SCHEMA = Pattern.compile("lims_[a-z0-9_]+");
     private static final String SQL_AGREGAT = """
@@ -91,13 +105,18 @@ public class TableauBordService {
     private final JdbcTemplate jdbcTemplate;
     private final SendGridMailClient sendGridMailClient;
     private final SmtpMailClient smtpMailClient;
+    private final StockageFichierService stockageFichierService;
     private final String n8nBaseUrl;
-    private final String minioEndpoint;
-    private final ExecutorService executants = Executors.newFixedThreadPool(4, runnable -> {
-        Thread fil = new Thread(runnable, "tableau-bord");
-        fil.setDaemon(true);
-        return fil;
-    });
+    /** Lectures des laboratoires. */
+    private final ExecutorService executants = Executors.newFixedThreadPool(4, fil("tableau-bord"));
+    /** Sondes des services : pool distinct, une sonde lente ne retarde pas les laboratoires. */
+    private final ExecutorService sondes = Executors.newFixedThreadPool(5, fil("tableau-bord-sonde"));
+    /** Recalcul du tableau en arrière-plan, un seul à la fois. */
+    private final ExecutorService reconstruction = Executors.newSingleThreadExecutor(fil("tableau-bord-cache"));
+    private final AtomicBoolean reconstructionEnCours = new AtomicBoolean();
+    private final AtomicBoolean sondesEnCours = new AtomicBoolean();
+    private final Map<String, String> etatsServices = new ConcurrentHashMap<>();
+    private volatile Instant sondesJusqua = Instant.EPOCH;
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -114,8 +133,8 @@ public class TableauBordService {
             JdbcTemplate jdbcTemplate,
             SendGridMailClient sendGridMailClient,
             SmtpMailClient smtpMailClient,
-            @Value("${n8n.webhook-base-url:}") String n8nBaseUrl,
-            @Value("${minio.endpoint:}") String minioEndpoint) {
+            StockageFichierService stockageFichierService,
+            @Value("${n8n.webhook-base-url:}") String n8nBaseUrl) {
         this.utilisateurRepository = utilisateurRepository;
         this.laboratoireRepository = laboratoireRepository;
         this.demandeIntegrationRepository = demandeIntegrationRepository;
@@ -123,29 +142,83 @@ public class TableauBordService {
         this.jdbcTemplate = jdbcTemplate;
         this.sendGridMailClient = sendGridMailClient;
         this.smtpMailClient = smtpMailClient;
+        this.stockageFichierService = stockageFichierService;
         this.n8nBaseUrl = n8nBaseUrl;
-        this.minioEndpoint = minioEndpoint;
     }
 
     @PreDestroy
     void fermer() {
         executants.shutdownNow();
+        sondes.shutdownNow();
+        reconstruction.shutdownNow();
     }
 
-    public TableauBordDto obtenir() {
+    private static java.util.concurrent.ThreadFactory fil(String nom) {
+        return runnable -> {
+            Thread fil = new Thread(runnable, nom);
+            fil.setDaemon(true);
+            return fil;
+        };
+    }
+
+    /** Prépare le tableau dès le démarrage : le premier affichage après la connexion ne le calcule pas. */
+    @EventListener(ApplicationReadyEvent.class)
+    void prechauffer() {
+        rafraichirEnArrierePlan();
+    }
+
+    /**
+     * Tableau du Super Administrateur. Une valeur déjà calculée est rendue tout de suite, même périmée :
+     * elle est alors recalculée en arrière-plan. Seul un tout premier appel attend le calcul.
+     *
+     * @param forcer vrai pour le bouton « Actualiser » : recalcul immédiat, attendu par l'appelant
+     */
+    public TableauBordDto obtenir(boolean forcer) {
         TableauBordDto courant = cache;
-        if (courant != null && cacheJusqua != null && Instant.now().isBefore(cacheJusqua)) {
+        if (courant != null && !forcer) {
+            if (cacheJusqua == null || Instant.now().isAfter(cacheJusqua)) {
+                rafraichirEnArrierePlan();
+            }
             return courant;
         }
         synchronized (verrou) {
             courant = cache;
-            if (courant != null && cacheJusqua != null && Instant.now().isBefore(cacheJusqua)) {
+            if (courant != null && !forcer && cacheJusqua != null && Instant.now().isBefore(cacheJusqua)) {
                 return courant;
             }
-            TableauBordDto construit = construire();
-            cache = construit;
-            cacheJusqua = Instant.now().plus(CACHE);
-            return construit;
+            return reconstruire();
+        }
+    }
+
+    public TableauBordDto obtenir() {
+        return obtenir(false);
+    }
+
+    private TableauBordDto reconstruire() {
+        TableauBordDto construit = construire();
+        cache = construit;
+        cacheJusqua = Instant.now().plus(CACHE);
+        return construit;
+    }
+
+    private void rafraichirEnArrierePlan() {
+        if (!reconstructionEnCours.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            reconstruction.execute(() -> {
+                try {
+                    synchronized (verrou) {
+                        reconstruire();
+                    }
+                } catch (RuntimeException ex) {
+                    log.warn("Tableau de bord non recalculé : {}", ex.getMessage());
+                } finally {
+                    reconstructionEnCours.set(false);
+                }
+            });
+        } catch (RuntimeException ex) {
+            reconstructionEnCours.set(false);
         }
     }
 
@@ -155,7 +228,6 @@ public class TableauBordService {
         List<AlerteIntegration> alertes = alertesIntegration();
         List<Laboratoire> laboratoires = laboratoireRepository.findAll();
         Map<Long, Long> comptes = comptesUtilisateurs();
-        CompletableFuture<List<EtatService>> services = CompletableFuture.supplyAsync(this::services, executants);
         List<CompletableFuture<Agregat>> taches = laboratoires.stream()
                 .map(laboratoire -> {
                     long utilisateurs = comptes.getOrDefault(laboratoire.getId(), 0L);
@@ -204,7 +276,8 @@ public class TableauBordService {
                 repartition,
                 alertes,
                 MESSAGE_N8N,
-                services.join());
+                services(),
+                Instant.now());
     }
 
     private Agregat agreger(Laboratoire laboratoire, long utilisateurs) {
@@ -237,7 +310,13 @@ public class TableauBordService {
                     .filter(point -> "TERMINEE".equals(point.cle()))
                     .mapToLong(PointSerie::nombre)
                     .sum();
-            Integer taux = total == 0 ? null : (int) Math.round(cloturees * 100.0 / total);
+            // Taux de clôture des demandes prises en charge : refusées et annulées ne comptent pas.
+            long arretees = statuts.stream()
+                    .filter(point -> "REFUSEE".equals(point.cle()) || "ANNULEE".equals(point.cle()))
+                    .mapToLong(PointSerie::nombre)
+                    .sum();
+            long prisesEnCharge = total - arretees;
+            Integer taux = prisesEnCharge <= 0 ? null : (int) Math.round(cloturees * 100.0 / prisesEnCharge);
             Long taille = lecture.nombres().get("TAILLE");
             return new Agregat(new ActiviteLaboratoire(
                     laboratoire.getId(),
@@ -334,14 +413,47 @@ public class TableauBordService {
         return new AlerteIntegration(demande.getNumero(), nom, jours);
     }
 
-    private List<EtatService> services() {
-        return List.of(
-                new EtatService("Base de données", sonderBase()),
-                new EtatService("n8n", sonderHttp(origine(n8nBaseUrl, "/healthz"))),
-                new EtatService("MinIO", sonderHttp(joindre(minioEndpoint, "/minio/health/live"))),
-                new EtatService("SendGrid", sendGridMailClient.sonder()),
-                new EtatService("SMTP", smtpMailClient.sonder())
-        );
+    /**
+     * État des services. Les sondes tournent en parallèle, une seule série à la fois, et leur résultat est
+     * gardé {@link #CACHE_SONDES}. Une sonde sans réponse après {@link #ATTENTE_SONDES} garde son dernier
+     * état connu (ou « VERIFICATION ») et termine en arrière-plan : elle ne retarde plus l'affichage.
+     */
+    List<EtatService> services() {
+        Map<String, Supplier<String>> sondesParService = new LinkedHashMap<>();
+        sondesParService.put("Base de données", this::sonderBase);
+        sondesParService.put("n8n", () -> sonderHttp(origine(n8nBaseUrl, "/healthz")));
+        sondesParService.put("Stockage des fichiers", stockageFichierService::sonder);
+        sondesParService.put("SendGrid", sendGridMailClient::sonder);
+        sondesParService.put("SMTP", smtpMailClient::sonder);
+
+        if (Instant.now().isAfter(sondesJusqua) && sondesEnCours.compareAndSet(false, true)) {
+            List<CompletableFuture<Void>> taches = new ArrayList<>();
+            try {
+                sondesParService.forEach((nom, sonde) -> taches.add(CompletableFuture
+                        .supplyAsync(sonde, sondes)
+                        .exceptionally(ex -> "INDISPONIBLE")
+                        .thenAccept(etat -> etatsServices.put(nom, etat))));
+            } catch (RuntimeException ex) {
+                log.warn("Sondes des services non lancées : {}", ex.getMessage());
+            }
+            CompletableFuture<Void> toutes = CompletableFuture.allOf(taches.toArray(CompletableFuture[]::new));
+            toutes.whenComplete((resultat, erreur) -> {
+                sondesJusqua = Instant.now().plus(CACHE_SONDES);
+                sondesEnCours.set(false);
+            });
+            try {
+                toutes.get(ATTENTE_SONDES.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException ex) {
+                // Les sondes restantes finissent en arrière-plan ; leur état servira au prochain calcul.
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            } catch (java.util.concurrent.ExecutionException ex) {
+                log.warn("Sondes des services en erreur : {}", ex.getMessage());
+            }
+        }
+        return sondesParService.keySet().stream()
+                .map(nom -> new EtatService(nom, etatsServices.getOrDefault(nom, ETAT_VERIFICATION)))
+                .toList();
     }
 
     private String sonderBase() {
@@ -393,13 +505,6 @@ public class TableauBordService {
         } catch (IllegalArgumentException ex) {
             return null;
         }
-    }
-
-    private static String joindre(String base, String chemin) {
-        if (!StringUtils.hasText(base)) {
-            return null;
-        }
-        return base.replaceAll("/$", "") + chemin;
     }
 
     private static boolean schemaValide(String nomSchema) {

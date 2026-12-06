@@ -1,17 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Download, Eye, FileSignature, PenLine, Send, ShieldCheck } from "lucide-react";
+import { Download, Eye, FilePenLine, FileSignature, PenLine, Send, ShieldCheck } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Badge, Button, Input, Label } from "@/components/lab";
 import { Container } from "@/components/layout/Container";
 import {
   envoyerRapport,
+  listerAnalysesRapport,
   listerRapportsTravail,
   lireStatutSignature,
   ouvrirApercuRapport,
   ouvrirPdfRapport,
   renvoyerRapport,
+  reviserRapport,
   signerRapportDemande,
   telechargerRapport,
   type RapportTravail,
@@ -39,7 +41,9 @@ function dateRapport(rapport: RapportTravail): number {
 function estASigner(rapport: RapportTravail): boolean {
   // Une demande devient prête au rapport après validation, avant la génération du rapport.
   // Dans ce cas le backend renvoie statut=null : elle doit rester « À signer », jamais « Envoyé ».
-  return rapport.statut == null || rapport.statut === "GENERE" || rapport.statut === "BROUILLON";
+  // ARCHIVE : la version précédente est remplacée, la version corrigée attend sa signature.
+  return rapport.statut == null || rapport.statut === "GENERE" || rapport.statut === "BROUILLON"
+    || rapport.statut === "ARCHIVE";
 }
 
 function estAEnvoyer(rapport: RapportTravail): boolean {
@@ -47,7 +51,7 @@ function estAEnvoyer(rapport: RapportTravail): boolean {
 }
 
 function estEnvoye(rapport: RapportTravail): boolean {
-  return rapport.statut === "ENVOYE" || rapport.statut === "ARCHIVE";
+  return rapport.statut === "ENVOYE";
 }
 
 const FILTRES: { id: Filtre; libelle: string }[] = [
@@ -190,8 +194,12 @@ export function PageRapports() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-semibold text-ink-900">{rapport.demandeReference}</p>
                   <Badge size="sm" variant={aSigner ? "lime" : aEnvoyer ? "dark" : "mint"}>
-                    {aSigner ? "À signer" : aEnvoyer ? "À envoyer" : "Envoyé"}
+                    {rapport.statut === "ARCHIVE" ? "Version corrigée à signer"
+                      : aSigner ? "À signer" : aEnvoyer ? "À envoyer" : "Envoyé"}
                   </Badge>
+                  {(rapport.version ?? 1) > 1 && rapport.statut !== "ARCHIVE" && (
+                    <Badge size="sm" variant="outline">Version {rapport.version}</Badge>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {rapport.demandeTitre ?? "—"} · {rapport.client ?? "Client"} · {rapport.nombreAnalyses} analyse(s)
@@ -247,6 +255,7 @@ export function PageRapports() {
                       Télécharger
                     </Button>
                     <SyntheseIaBouton demandeId={rapport.demandeId} reference={rapport.demandeReference} />
+                    <BoutonReviser rapport={rapport} />
                     <BoutonEnvoyer rapportId={rapport.rapportId} />
                   </>
                 )}
@@ -272,6 +281,7 @@ export function PageRapports() {
                       Télécharger
                     </Button>
                     <SyntheseIaBouton demandeId={rapport.demandeId} reference={rapport.demandeReference} />
+                    <BoutonReviser rapport={rapport} />
                     <BoutonRenvoi rapportId={rapport.rapportId} />
                   </>
                 )}
@@ -313,6 +323,89 @@ export function PageRapports() {
         </form>
       </Dialogue>
     </Container>
+  );
+}
+
+/**
+ * Ouvre une version corrigée d'un rapport signé ou envoyé : motif obligatoire, analyses à refaire
+ * cochées (aucune : correction sans nouveau résultat, la version corrigée se signe aussitôt).
+ */
+function BoutonReviser({ rapport }: { rapport: RapportTravail }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [motif, setMotif] = useState("");
+  const [lignes, setLignes] = useState<number[]>([]);
+  const queryClient = useQueryClient();
+  const rapportId = rapport.rapportId as number;
+  const analyses = useQuery({
+    queryKey: ["responsable-rapport-analyses", rapportId],
+    queryFn: () => listerAnalysesRapport(rapportId),
+    enabled: ouvert,
+  });
+  const revision = useMutation({
+    mutationFn: () => reviserRapport(rapportId, motif.trim(), lignes),
+    onSuccess: async () => {
+      toast.success(lignes.length > 0
+        ? "Révision ouverte : les analyses cochées repartent chez le technicien."
+        : "Révision ouverte : signez la version corrigée.");
+      setOuvert(false);
+      await queryClient.invalidateQueries({ queryKey: ["responsable-rapports"] });
+      await queryClient.invalidateQueries({ queryKey: ["responsable-suivi"] });
+    },
+    onError: (erreur) => toast.error(messageErreur(erreur, "La révision n'a pas pu être ouverte.")),
+  });
+  const basculer = (id: number) =>
+    setLignes((actuelles) => (actuelles.includes(id) ? actuelles.filter((l) => l !== id) : [...actuelles, id]));
+  return (
+    <>
+      <Button size="sm" variant="ghost" icon={<FilePenLine className="size-4" aria-hidden="true" />} iconPosition="left"
+        onClick={() => { setMotif(""); setLignes([]); setOuvert(true); }}>
+        Corriger
+      </Button>
+      <Dialogue
+        ouvert={ouvert}
+        titre={`Version corrigée — ${rapport.numero ?? rapport.demandeReference}`}
+        description="Le rapport actuel sera archivé. La prochaine signature émettra la version suivante, qui annule et remplace celle-ci. Le client garde l'accès à la version actuelle, marquée « remplacée »."
+        onFermer={() => setOuvert(false)}
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (motif.trim().length >= 5) revision.mutate();
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="motif-revision">Motif de la correction</Label>
+            <Input id="motif-revision" value={motif} maxLength={500}
+              onChange={(event) => setMotif(event.target.value)}
+              placeholder="Ex. : erreur de saisie du résultat de glycémie" />
+          </div>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-semibold text-ink-900">Analyses à refaire (facultatif)</legend>
+            {analyses.isLoading && <p className="text-xs text-muted-foreground">Chargement…</p>}
+            {(analyses.data ?? []).map((analyse) => (
+              <label key={analyse.ligneEssaiId} className="flex items-center gap-2 text-sm text-ink-900">
+                <input type="checkbox" checked={lignes.includes(analyse.ligneEssaiId)}
+                  onChange={() => basculer(analyse.ligneEssaiId)} />
+                {analyse.essai}
+                <span className="text-xs text-muted-foreground">
+                  {analyse.resultat ?? "—"} {analyse.unite ?? ""}
+                </span>
+              </label>
+            ))}
+            <p className="text-xs text-muted-foreground">
+              Les analyses cochées repartent chez le technicien pour une nouvelle saisie et une nouvelle validation.
+            </p>
+          </fieldset>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setOuvert(false)}>Annuler</Button>
+            <Button type="submit" loading={revision.isPending} disabled={motif.trim().length < 5}>
+              Ouvrir la correction
+            </Button>
+          </div>
+        </form>
+      </Dialogue>
+    </>
   );
 }
 

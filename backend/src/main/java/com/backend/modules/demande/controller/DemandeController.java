@@ -86,6 +86,7 @@ public class DemandeController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasRole('CLIENT') or hasAuthority('PERM_DEMANDES_SUIVI')")
     public ResponseEntity<ApiResponse<DemandeDto>> trouverParId(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(demandeService.trouverParId(id)));
     }

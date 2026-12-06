@@ -30,8 +30,9 @@ public interface RapportRepository extends JpaRepository<Rapport, Long> {
      * de vérité utilisée par la liste ET le détail espace client :
      * <ul>
      *     <li>la demande appartient au client ({@code demande.client.utilisateur_id}) ;</li>
-     *     <li>la demande est {@code TERMINEE} ;</li>
-     *     <li>le rapport est diffusé : {@code statut IN ('ENVOYE','ARCHIVE')}.</li>
+     *     <li>le rapport est diffusé : {@code ENVOYE}, ou une version remplacée ({@code ARCHIVE})
+     *     qui avait été envoyée ({@code date_envoi} renseignée). Une version remplacée reste
+     *     consultable pendant et après la correction.</li>
      * </ul>
      * Trié par date d'émission décroissante.
      */
@@ -39,9 +40,8 @@ public interface RapportRepository extends JpaRepository<Rapport, Long> {
             SELECT r FROM Rapport r
             JOIN FETCH r.demande d
             WHERE d.client.utilisateurId = :utilisateurId
-              AND d.statut = 'TERMINEE'
-              AND r.statut IN ('ENVOYE', 'ARCHIVE')
-            ORDER BY r.dateEmission DESC
+              AND (r.statut = 'ENVOYE' OR (r.statut = 'ARCHIVE' AND r.dateEnvoi IS NOT NULL))
+            ORDER BY r.dateEmission DESC, r.version DESC
             """)
     List<Rapport> findVisiblesClient(@Param("utilisateurId") Long utilisateurId);
 }

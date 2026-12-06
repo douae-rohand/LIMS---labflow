@@ -4,14 +4,14 @@ import { AlertTriangle, Gauge, PackageCheck, PackageOpen, Receipt, Truck } from 
 import type { LucideIcon } from "lucide-react";
 import { Badge, Card } from "@/components/lab";
 import { Container } from "@/components/layout/Container";
-import { lireTableauAccueil } from "@/api/accueil";
+import { lireTableauAccueil, listerReceptions } from "@/api/accueil";
 import {
   Actualisation,
   EnTeteResponsable,
   EtatChargement,
   formaterDate,
 } from "@/features/responsable/commun";
-import { BadgeEtatReception, demandeur, formaterMontant } from "./commun";
+import { BadgeEtatReception, demandeur, formaterMontant, RappelPrelevement } from "./commun";
 
 export function TableauBordAccueil() {
   const tableau = useQuery({
@@ -19,6 +19,11 @@ export function TableauBordAccueil() {
     queryFn: lireTableauAccueil,
   });
   const donnees = tableau.data;
+  const receptions = useQuery({ queryKey: ["accueil-receptions"], queryFn: listerReceptions });
+  // Échantillons non conformes jamais remplacés : le plus ancien en premier.
+  const prelevements = (receptions.data ?? [])
+    .filter((d) => !!d.nouveauPrelevementDepuis)
+    .sort((a, b) => (a.nouveauPrelevementDepuis ?? "").localeCompare(b.nouveauPrelevementDepuis ?? ""));
 
   return (
     <Container className="py-8">
@@ -46,6 +51,34 @@ export function TableauBordAccueil() {
             <Indicateur icone={PackageCheck} libelle="Échantillons reçus aujourd'hui" valeur={donnees.echantillonsRecusAujourdhui} />
             <Indicateur icone={AlertTriangle} libelle="Non conformes aujourd'hui" valeur={donnees.nonConformesAujourdhui} alerte />
           </div>
+
+          {prelevements.length > 0 && (
+            <section className="rounded-2xl border border-red-200 bg-red-50/40 p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <AlertTriangle className="size-5 text-red-700" aria-hidden="true" />
+                <h2 className="text-lg font-bold text-ink-900">Nouveaux prélèvements attendus ({prelevements.length})</h2>
+              </div>
+              <p className="mb-3 text-xs text-muted-foreground">
+                Un échantillon non conforme n'a pas été remplacé : recontactez le client ou le patient. Les analyses concernées restent en attente.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {prelevements.map((demande) => (
+                  <li key={demande.demandeId}>
+                    <Link to="/app/reception" search={{ demande: demande.demandeId }}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-900/10 bg-card px-4 py-3 hover:bg-surface-alt">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink-900">{demande.reference}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {demandeur(demande)}{demande.titre ? ` · ${demande.titre}` : ""}
+                        </p>
+                      </div>
+                      <RappelPrelevement depuis={demande.nouveauPrelevementDepuis} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <Link to="/app/caisse" className="rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-900">
           <Card className="flex flex-wrap items-center gap-4 p-4 transition-colors hover:bg-surface-alt">
@@ -83,7 +116,10 @@ export function TableauBordAccueil() {
                             {demandeur(demande)} · {demande.enAttente} analyse(s) en attente d'échantillon
                           </p>
                         </div>
-                        <BadgeEtatReception demande={demande} />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <RappelPrelevement depuis={demande.nouveauPrelevementDepuis} />
+                          <BadgeEtatReception demande={demande} />
+                        </div>
                       </Link>
                     </li>
                   ))}

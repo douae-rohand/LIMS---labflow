@@ -104,8 +104,8 @@ public class FacturationClientService {
                     .dateEcheance(facture.getDateEcheance())
                     .montantHt(facture.getMontantHt())
                     .montantPaye(montantPaye)
-                    .resteAPayer(resteAPayer(facture.getMontantHt(), montantPaye))
-                    .statut(statutEffectif(facture.getStatut(), facture.getMontantHt(), montantPaye))
+                    .resteAPayer(resteAPayer(facture.getStatut(), facture.getMontantHt(), montantPaye))
+                    .statut(statutEffectif(facture.getStatut(), facture.getMontantHt(), montantPaye, facture.getDateEcheance()))
                     .ice(ice)
                     .lignes(lignes)
                     .paiements(paiements.stream()
@@ -147,8 +147,8 @@ public class FacturationClientService {
                             .dateEcheance(f.getDateEcheance())
                             .montantTotal(f.getMontantHt())
                             .montantPaye(paye)
-                            .resteAPayer(resteAPayer(f.getMontantHt(), paye))
-                            .statut(statutEffectif(f.getStatut(), f.getMontantHt(), paye))
+                            .resteAPayer(resteAPayer(f.getStatut(), f.getMontantHt(), paye))
+                            .statut(statutEffectif(f.getStatut(), f.getMontantHt(), paye, f.getDateEcheance()))
                             .build();
                 })
                 .toList();
@@ -166,21 +166,18 @@ public class FacturationClientService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /**
-     * Statut recalculé : ANNULEE si la facture est annulée par un avoir, sinon PAYEE si la somme
-     * des paiements couvre le montant, sinon IMPAYEE.
-     */
-    private static StatutFacture statutEffectif(String statutStocke, BigDecimal montantHt, BigDecimal montantPaye) {
-        if (StatutFacture.ANNULEE.name().equals(statutStocke)) {
-            return StatutFacture.ANNULEE;
-        }
-        BigDecimal ht = montantHt == null ? BigDecimal.ZERO : montantHt;
-        BigDecimal paye = montantPaye == null ? BigDecimal.ZERO : montantPaye;
-        return paye.compareTo(ht) >= 0 ? StatutFacture.PAYEE : StatutFacture.IMPAYEE;
+    /** Statut recalculé à partir des paiements et de l'échéance (règle commune à tous les espaces). */
+    private static StatutFacture statutEffectif(String statutStocke, BigDecimal montantHt, BigDecimal montantPaye,
+                                                java.time.LocalDate echeance) {
+        return StatutFacture.calculer(statutStocke, montantHt, montantPaye, echeance,
+                java.time.LocalDate.now(java.time.ZoneId.of("Africa/Casablanca")));
     }
 
     /** Reste à payer, jamais négatif. */
-    private static BigDecimal resteAPayer(BigDecimal montantHt, BigDecimal montantPaye) {
+    private static BigDecimal resteAPayer(String statut, BigDecimal montantHt, BigDecimal montantPaye) {
+        if (StatutFacture.ANNULEE.name().equals(statut)) {
+            return BigDecimal.ZERO; // annulée par un avoir : plus rien n'est dû
+        }
         BigDecimal ht = montantHt == null ? BigDecimal.ZERO : montantHt;
         BigDecimal paye = montantPaye == null ? BigDecimal.ZERO : montantPaye;
         BigDecimal reste = ht.subtract(paye);

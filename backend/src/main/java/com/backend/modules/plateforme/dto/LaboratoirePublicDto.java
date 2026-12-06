@@ -21,4 +21,12 @@ public class LaboratoirePublicDto {
     private String statut;
     private Double latitude;
     private Double longitude;
+    /** Horaires d'ouverture (lundi → dimanche), voir {@code Laboratoire#horaires}. */
+    private String horaires;
+    /** Domaines d'analyse proposés (catalogue actif). */
+    private java.util.List<String> domaines;
+    private Integer nombreAnalyses;
+    /** Fourchette de tarifs indicatifs du catalogue (MAD). */
+    private java.math.BigDecimal tarifMin;
+    private java.math.BigDecimal tarifMax;
 }

@@ -16,6 +16,7 @@ import {
 import { ListeDocuments } from "../documents/ListeDocuments";
 import { Panneau } from "../Fenetres";
 import { OngletFinances } from "./OngletFinances";
+import { lireIndicateursLaboratoire } from "@/api/financesLaboratoire";
 import { formaterDate, messageErreur, texte } from "../texte";
 
 const ETAPES = ["Laboratoire", "Localisation", "Administrateur", "Documents"] as const;
@@ -231,6 +232,8 @@ export function PanneauLaboratoire({
                 ))}
               </div>
             )}
+
+            {mode === "consulter" && vue === "fiche" && <IndicateursFiche id={laboratoire.id} />}
 
             {(mode === "modifier" || vue === "fiche") && (
             <>
@@ -543,4 +546,40 @@ function versFormulaire(laboratoire: LaboratoireAdmin | null) {
     adminFonction: laboratoire?.administrateur?.fonction ?? "",
     adminCin: laboratoire?.administrateur?.cin ?? "",
   };
+}
+
+const MAD_FICHE = new Intl.NumberFormat("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Indicateurs de la fiche : activité, équipe et ce que le laboratoire doit à la plateforme. */
+function IndicateursFiche({ id }: { id: number }) {
+  const indicateurs = useQuery({
+    queryKey: ["laboratoires-indicateurs", id],
+    queryFn: () => lireIndicateursLaboratoire(id),
+    retry: false,
+  });
+  if (indicateurs.isError) {
+    return (
+      <p className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
+        {messageErreur(indicateurs.error, "Indicateurs indisponibles.")}
+      </p>
+    );
+  }
+  const d = indicateurs.data;
+  const cartes = [
+    { libelle: "Demandes", valeur: d ? String(d.demandes) : "…", detail: d ? `${d.demandesEnCours} en cours · ${d.demandesMois} ce mois` : "" },
+    { libelle: "Employés actifs", valeur: d ? String(d.employes) : "…", detail: "comptes du laboratoire" },
+    { libelle: "Chiffre d'affaires", valeur: d ? `${MAD_FICHE.format(d.chiffreAffaires)} MAD` : "…", detail: d ? `${MAD_FICHE.format(d.chiffreAffairesMois)} MAD ce mois · ${MAD_FICHE.format(d.encaisse)} encaissés` : "" },
+    { libelle: "Commission due", valeur: d ? `${MAD_FICHE.format(d.commissionDue)} MAD` : "…", detail: d ? `dont ${MAD_FICHE.format(d.commissionAPercevoir)} MAD à percevoir` : "" },
+  ];
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {cartes.map((carte) => (
+        <div key={carte.libelle} className="rounded-2xl border border-brand-900/10 bg-surface-alt p-3">
+          <p className="text-xs text-muted-foreground">{carte.libelle}</p>
+          <p className="mt-0.5 text-lg font-extrabold text-ink-900 tabular-nums">{carte.valeur}</p>
+          {carte.detail && <p className="text-xs text-muted-foreground">{carte.detail}</p>}
+        </div>
+      ))}
+    </div>
+  );
 }

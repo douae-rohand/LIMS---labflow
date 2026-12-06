@@ -46,9 +46,13 @@ spring:
     validate-on-migrate: true
     # Permet d'appliquer une version intercalée après un merge.
     out-of-order: true
+    # Aligne la collation par défaut de lims_central sur celle des tables (utf8mb4_unicode_ci),
+    # même si la base a été créée avec la collation du serveur (utf8mb4_general_ci sous MariaDB/XAMPP).
+    # Sans cela, les procédures des migrations (ex. V28) échouent : « Illegal mix of collations ».
+    init-sqls: ALTER DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
 
-  # L'envoi applicatif utilise l'API HTTP SendGrid v3 (voir sendgrid.*),
-  # avec repli sur SMTP (voir app.mail.smtp.*).
+  # L'envoi applicatif passe par le SMTP (voir app.mail.smtp.*, variables MAIL_*).
+  # SendGrid (sendgrid.*) est conservé mais désactivé par défaut ; il ne sert de repli que s'il est configuré.
 
   # ============================================================
   # Async (pour JournalAuditService, EmailService)
@@ -149,8 +153,8 @@ n8n:
 # SendGrid — API v3 (e-mails transactionnels)
 # ============================================================
 sendgrid:
-  enabled: ${SENDGRID_ENABLED:true}
-  api-key: ${SENDGRID_API_KEY:${MAIL_PASSWORD:}}
+  enabled: ${SENDGRID_ENABLED:false}
+  api-key: ${SENDGRID_API_KEY:}
   from-email: ${SENDGRID_FROM_EMAIL:no-reply@labflow.local}
   from-name: ${SENDGRID_FROM_NAME:LabFlow LIMS}
   api-base-url: ${SENDGRID_API_BASE_URL:https://api.sendgrid.com/v3}
@@ -192,8 +196,14 @@ app:
   frontend-url: ${APP_FRONTEND_URL:${FRONTEND_URL:http://localhost:5173}}
   storage:
     path: ${APP_STORAGE_PATH:${user.home}/lims-documents}
-  # SMTP de secours (ex. Gmail + mot de passe d'application), utilisé quand SendGrid
-  # n'accepte pas un e-mail. Actif seulement si MAIL_MAILER=smtp et hôte/identifiants renseignés.
+  # Pool de connexions de chaque laboratoire (le pool central suit spring.datasource.hikari).
+  tenant:
+    pool:
+      maximum-pool-size: ${APP_TENANT_POOL_MAX:10}
+      minimum-idle: ${APP_TENANT_POOL_MIN_IDLE:0}
+      idle-timeout: ${APP_TENANT_POOL_IDLE_TIMEOUT:120000}
+  # SMTP (ex. Gmail + mot de passe d'application) : canal d'envoi principal des e-mails.
+  # Actif seulement si MAIL_MAILER=smtp et hôte/identifiants renseignés.
   mail:
     smtp:
       mailer: ${MAIL_MAILER:}
@@ -221,6 +231,14 @@ app:
       fenetre-secondes: ${APP_INSCRIPTION_FENETRE_SECONDES:3600}
     token-expiration-heures: ${APP_INSCRIPTION_TOKEN_EXPIRATION_HEURES:24}
     version-consentement-cndp: ${APP_INSCRIPTION_VERSION_CONSENTEMENT_CNDP:1.0}
+  # Comptes de démonstration (mot de passe public dans le dépôt) : bloqués sauf autorisation explicite.
+  comptes-demo:
+    autorises: ${APP_COMPTES_DEMO_AUTORISES:false}
+  connexion:
+    rate-limit:
+      max-echecs-par-email: ${APP_CONNEXION_MAX_ECHECS_PAR_EMAIL:5}
+      max-echecs-par-ip: ${APP_CONNEXION_MAX_ECHECS_PAR_IP:20}
+      fenetre-secondes: ${APP_CONNEXION_FENETRE_SECONDES:900}
   reinit-mot-de-passe:
     token-expiration-minutes: ${APP_REINIT_TOKEN_EXPIRATION_MINUTES:30}
     rate-limit:

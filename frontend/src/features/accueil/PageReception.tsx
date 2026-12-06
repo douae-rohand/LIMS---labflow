@@ -15,13 +15,14 @@ import {
   Onglets,
   Recherche,
 } from "@/features/responsable/commun";
-import { BadgeEtatReception, demandeur } from "./commun";
+import { BadgeEtatReception, demandeur, RappelPrelevement } from "./commun";
 import { PanneauReception } from "./PanneauReception";
 
-type Filtre = "a-recevoir" | "partielles" | "recues" | "toutes";
+type Filtre = "a-recevoir" | "prelevement" | "partielles" | "recues" | "toutes";
 
 const FILTRES: { id: Filtre; libelle: string; garde: (d: DemandeReception) => boolean }[] = [
   { id: "a-recevoir", libelle: "À réceptionner", garde: (d) => d.etat !== "COMPLETE" },
+  { id: "prelevement", libelle: "Nouveau prélèvement", garde: (d) => !!d.nouveauPrelevementDepuis },
   { id: "partielles", libelle: "Partielles", garde: (d) => d.etat === "PARTIELLE" },
   { id: "recues", libelle: "Reçues", garde: (d) => d.etat === "COMPLETE" },
   { id: "toutes", libelle: "Toutes", garde: () => true },
@@ -94,6 +95,7 @@ export function PageReception({ demandeInitiale, onDemande }: {
                     {demande.nonConformes} non conforme(s)
                   </span>
                 )}
+                <RappelPrelevement depuis={demande.nouveauPrelevementDepuis} />
               </div>
               <p className="text-xs text-muted-foreground">
                 {demandeur(demande)}{demande.titre ? ` · ${demande.titre}` : ""}

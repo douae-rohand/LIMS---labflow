@@ -280,8 +280,12 @@ public class PanierService {
             Laboratoire l = laboratoireRepository
                     .findByIdAndStatut(laboratoireId, STATUT_LABORATOIRE_ACTIF)
                     .orElse(null);
-            if (l != null) {
+            if (l != null && laboratoireRepository.aPersonnelActif(laboratoireId)) {
                 return l;
+            }
+            if (l != null) {
+                throw new BusinessRuleException("LABORATOIRE_INDISPONIBLE",
+                        "Le laboratoire n'accepte pas encore de demandes : son équipe n'est pas active.");
             }
             if (laboratoireRepository.existsById(laboratoireId)) {
                 throw new BusinessRuleException(

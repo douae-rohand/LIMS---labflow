@@ -1,13 +1,11 @@
 import { Badge, Button, Card } from "@/components/lab";
 import { formatMontant } from "@/components/panier/format";
-import { echeanceDepassee, formatDateLocaleFr } from "@/lib/dates";
+import { formatDateLocaleFr } from "@/lib/dates";
 import { telechargerFactureClientPdf, type FactureDetailClient } from "@/api/facturesClient";
 import { libelleStatutFacture, variantStatutFacture } from "./libelles";
 
 /** En-tête du détail d'une facture : numéro, statut, dates et montants. */
 export function FactureEntete({ facture }: { facture: FactureDetailClient }) {
-  const enRetard = facture.statut === "IMPAYEE" && echeanceDepassee(facture.dateEcheance);
-
   return (
     <Card variant="glossy" padding="lg">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -18,11 +16,6 @@ export function FactureEntete({ facture }: { facture: FactureDetailClient }) {
             <Badge variant={variantStatutFacture(facture.statut)} size="sm">
               {libelleStatutFacture(facture.statut)}
             </Badge>
-            {enRetard ? (
-              <Badge variant="outline" size="sm">
-                En retard
-              </Badge>
-            ) : null}
           </div>
         </div>
 

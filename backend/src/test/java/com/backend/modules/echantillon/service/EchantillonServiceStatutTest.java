@@ -33,6 +33,8 @@ class EchantillonServiceStatutTest {
     private EchantillonRepository echantillonRepository;
     @Mock
     private DemandeRepository demandeRepository;
+    @Mock
+    private com.backend.integration.n8n.NotificationN8nService notificationN8nService;
     @InjectMocks
     private EchantillonService echantillonService;
 

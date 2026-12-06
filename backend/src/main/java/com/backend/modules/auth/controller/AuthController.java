@@ -37,6 +37,7 @@ public class AuthController {
     private final ActivationService activationService;
     private final InscriptionRateLimiter rateLimiter;
     private final ReinitRateLimiter reinitRateLimiter;
+    private final ConnexionRateLimiter connexionRateLimiter;
     private final ActivationCompteService activationCompteService;
 
     // -------------------------------------------------------------------------
@@ -157,7 +158,19 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
-        Object result = authService.login(request, httpRequest);
+        String ip = connexionRateLimiter.extraireIp(httpRequest);
+        if (connexionRateLimiter.estBloque(ip, request.getEmail())) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(ApiResponse.error("Trop de tentatives de connexion. Réessayez dans 15 minutes."));
+        }
+        Object result;
+        try {
+            result = authService.login(request, httpRequest);
+        } catch (org.springframework.security.authentication.BadCredentialsException ex) {
+            connexionRateLimiter.enregistrerEchec(ip, request.getEmail());
+            throw ex;
+        }
+        connexionRateLimiter.enregistrerSucces(request.getEmail());
         if (result instanceof AuthService.LoginResult loginResult) {
             ResponseCookie cookie = refreshCookieService.creerCookieRefreshToken(loginResult.rawRefreshToken());
             return ResponseEntity.ok()

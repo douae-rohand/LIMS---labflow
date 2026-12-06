@@ -20,6 +20,8 @@ export interface DemandeReception {
   recues: number;
   nonConformes: number;
   etat: EtatReception;
+  /** Réception du plus ancien échantillon non conforme encore à remplacer. */
+  nouveauPrelevementDepuis?: string | null;
 }
 
 export interface ExigenceEchantillon {
@@ -224,10 +226,11 @@ export type FormatEtiquettes = "PLANCHE" | "UNITAIRE";
  */
 export async function ouvrirEtiquettes(
   demandeId: number,
-  options: { echantillonId?: number; format?: FormatEtiquettes } = {},
+  options: { echantillonId?: number; echantillonIds?: number[]; format?: FormatEtiquettes } = {},
 ): Promise<void> {
   const params = new URLSearchParams();
   if (options.echantillonId != null) params.set("echantillonId", String(options.echantillonId));
+  options.echantillonIds?.forEach((id) => params.append("echantillonIds", String(id)));
   if (options.format) params.set("format", options.format);
   const suffixe = params.toString() ? `?${params.toString()}` : "";
   const blob = await apiClient.getBlob(`/accueil/receptions/${demandeId}/etiquettes${suffixe}`);
@@ -344,7 +347,21 @@ export interface SuiviDemande {
   avancement: { analyses: number; attenteEchantillon: number; aDemarrer: number; enCours: number; terminees: number; nonRealisables: number };
   historique: EtapeSuivi[];
   facture: { id: number; numero: string; montant: number; paye: number; reste: number; statut: string } | null;
-  rapport: { numero: string; statut: string; dateSignature?: string | null; diffuse: boolean } | null;
+  rapport: RapportSuivi | null;
+}
+
+/** Dernière version du rapport de la demande, vue de l'accueil. */
+export interface RapportSuivi {
+  numero: string;
+  version?: number | null;
+  statut: string;
+  dateSignature?: string | null;
+  diffuse: boolean;
+  dateEnvoi?: string | null;
+  dateRemise?: string | null;
+  remisA?: string | null;
+  /** Patient sans compte : le rapport lui est remis au guichet. */
+  patientSansCompte: boolean;
 }
 
 export async function listerDemandesSuivi(params: {
@@ -360,6 +377,22 @@ export async function listerDemandesSuivi(params: {
 
 export async function lireSuiviDemande(id: number): Promise<SuiviDemande> {
   const res = await apiClient.get<ApiResponse<SuiviDemande>>(`/accueil/demandes/${id}`);
+  return res.data;
+}
+
+/** Ouvre le PDF du rapport à imprimer pour le patient (rapport libéré, facture réglée). */
+export async function ouvrirRapportARemettre(demandeId: number): Promise<void> {
+  const blob = await apiClient.getBlob(`/accueil/demandes/${demandeId}/rapport/pdf`);
+  const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+  window.open(url, "_blank", "noopener,noreferrer");
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Enregistre la remise du rapport au patient (ou à la personne indiquée). */
+export async function remettreRapport(demandeId: number, remisA: string): Promise<SuiviDemande> {
+  const res = await apiClient.post<ApiResponse<SuiviDemande>>(`/accueil/demandes/${demandeId}/rapport/remise`, {
+    remisA: remisA.trim() || null,
+  });
   return res.data;
 }
 

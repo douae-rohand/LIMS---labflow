@@ -84,6 +84,41 @@ function extractErrorCode(body: ErrorResponseBody): string | undefined {
   return typeof body.code === 'string' ? body.code : undefined;
 }
 
+/**
+ * Cause réelle d'un échec sans message du serveur : délai dépassé, réseau coupé, serveur arrêté,
+ * fichier trop lourd… plutôt qu'un « Serveur indisponible » qui ne dit pas quoi faire.
+ */
+function causeReelle(error: AxiosError, status: number): string {
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || /timeout/i.test(error.message)) {
+    const secondes = error.config?.timeout ? Math.round(error.config.timeout / 1000) : null;
+    return `Le serveur n'a pas répondu à temps${secondes ? ` (plus de ${secondes} s)` : ''}. `
+      + "L'opération a peut-être abouti : actualisez la page avant de réessayer.";
+  }
+  if (error.code === 'ERR_CANCELED') return 'La requête a été annulée.';
+  if (status === 0) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'Pas de connexion Internet : vérifiez votre réseau puis réessayez.';
+    }
+    return "Le serveur LabFlow est injoignable (arrêté, en redémarrage ou bloqué par le réseau). Réessayez dans un instant.";
+  }
+  switch (status) {
+    case 400: return 'La requête est invalide : vérifiez les champs saisis.';
+    case 401: return 'Votre session a expiré : reconnectez-vous.';
+    case 403: return "Vous n'avez pas les droits pour cette action.";
+    case 404: return "L'élément demandé est introuvable (supprimé ou lien périmé).";
+    case 409: return "L'élément a été modifié entre-temps : actualisez la page.";
+    case 413: return 'Le fichier envoyé est trop volumineux.';
+    case 415: return "Ce type de fichier n'est pas accepté.";
+    case 429: return 'Trop de tentatives : patientez un instant avant de réessayer.';
+    // Le proxy de développement répond 500/502/504 quand le backend est arrêté
+    case 500: return error.response?.data ? "Erreur interne du serveur : l'incident est enregistré dans ses journaux." : "Le serveur LabFlow est arrêté ou redémarre : réessayez dans un instant.";
+    case 502:
+    case 503: return 'Le serveur LabFlow est arrêté ou redémarre : réessayez dans un instant.';
+    case 504: return "Le serveur LabFlow n'a pas répondu à temps (passerelle). Réessayez dans un instant.";
+    default: return `Le serveur a refusé la requête (code ${status}).`;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Classe principale
 // ---------------------------------------------------------------------------
@@ -450,7 +485,7 @@ export class ApiClient {
     const status = error.response?.status ?? 0;
     const rawData = error.response?.data;
 
-    if (isErrorResponseBody(rawData)) {
+    if (isErrorResponseBody(rawData) && typeof rawData.message === 'string' && rawData.message.trim()) {
       return new ApiError(
         status,
         extractErrorMessage(rawData, error.message),
@@ -459,7 +494,7 @@ export class ApiClient {
       );
     }
 
-    return new ApiError(status, error.message);
+    return new ApiError(status, causeReelle(error, status), isErrorResponseBody(rawData) ? extractErrorCode(rawData) : undefined);
   }
 }
 

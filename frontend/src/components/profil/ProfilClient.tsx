@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { causeErreur } from "@/lib/erreurs";
 import { Link } from "@tanstack/react-router";
 import { Pencil, Eye, EyeOff, Check, X, CheckCircle } from "lucide-react";
 import { Button, Card, Skeleton, Input, Label, Badge, Textarea } from "@/components/lab";
@@ -238,9 +239,9 @@ export function ProfilClient() {
       setModeEdition(false);
     } catch (err) {
       if (err instanceof ApiError) {
-        toast.error(err.message || "Une erreur est survenue lors de la modification.");
+        toast.error(causeErreur(err, "La modification a échoué."));
       } else {
-        toast.error("Une erreur est survenue lors de la modification.");
+        toast.error(causeErreur(err, "La modification a échoué."));
       }
     }
   };
@@ -294,10 +295,10 @@ export function ProfilClient() {
           setErrorMdpOublie("root", { message: "Trop de tentatives. Réessayez dans quelques instants." });
           setMdpOublieCooldown(60);
         } else {
-          setErrorMdpOublie("root", { message: "Une erreur est survenue. Veuillez réessayer." });
+          setErrorMdpOublie("root", { message: causeErreur(err) });
         }
       } else {
-        setErrorMdpOublie("root", { message: "Une erreur est survenue. Veuillez réessayer." });
+        setErrorMdpOublie("root", { message: causeErreur(err) });
       }
     }
   };
@@ -315,7 +316,7 @@ export function ProfilClient() {
       if (err instanceof ApiError && err.status === 400) {
         setError("root", { message: err.message });
       } else {
-        setError("root", { message: "Une erreur est survenue. Veuillez réessayer." });
+        setError("root", { message: causeErreur(err) });
       }
     }
   };
