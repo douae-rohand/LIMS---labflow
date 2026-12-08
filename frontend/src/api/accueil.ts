@@ -64,6 +64,10 @@ export interface EchantillonRecu {
   demandeId?: number | null;
   demandeReference?: string | null;
   analyses: string[];
+  /** Échantillon non conforme remplacé par celui-ci (nouveau prélèvement). */
+  remplace?: string | null;
+  /** Nouveau prélèvement qui remplace cet échantillon non conforme. */
+  remplacePar?: string | null;
 }
 
 export interface DetailReception {
