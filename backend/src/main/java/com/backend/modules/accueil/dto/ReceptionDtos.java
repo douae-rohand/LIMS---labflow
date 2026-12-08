@@ -68,7 +68,11 @@ public final class ReceptionDtos {
             String receptionneur,
             Long demandeId,
             String demandeReference,
-            List<String> analyses) {
+            List<String> analyses,
+            /** Référence de l'échantillon non conforme remplacé par celui-ci (nouveau prélèvement). */
+            String remplace,
+            /** Référence du nouveau prélèvement qui remplace cet échantillon non conforme. */
+            String remplacePar) {
     }
 
     public record DetailReceptionDto(

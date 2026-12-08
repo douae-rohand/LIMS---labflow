@@ -133,8 +133,24 @@ public class ReceptionService {
         Map<Long, List<String>> analysesParEchantillon = new HashMap<>();
         lignes.stream().filter(l -> l.getEchantillon() != null).forEach(l -> analysesParEchantillon
                 .computeIfAbsent(l.getEchantillon().getId(), k -> new ArrayList<>()).add(libelle(l)));
+        // Nouveau prélèvement : l'échantillon non conforme garde la trace de son remplaçant (et ses analyses).
+        Map<Long, Echantillon> parIdEchantillon = echantillons.stream()
+                .collect(Collectors.toMap(Echantillon::getId, e -> e, (a, b) -> a));
+        Map<Long, Echantillon> remplacants = new HashMap<>();
+        echantillons.stream().filter(e -> e.getRemplaceEchantillonId() != null)
+                .forEach(e -> remplacants.putIfAbsent(e.getRemplaceEchantillonId(), e));
         List<EchantillonRecuDto> echantillonsDto = echantillons.stream()
-                .map(e -> versDto(e, noms, analysesParEchantillon.getOrDefault(e.getId(), List.of())))
+                .map(e -> {
+                    Echantillon remplacant = remplacants.get(e.getId());
+                    Echantillon remplace = e.getRemplaceEchantillonId() == null ? null
+                            : parIdEchantillon.get(e.getRemplaceEchantillonId());
+                    List<String> analyses = analysesParEchantillon.getOrDefault(e.getId(), List.of());
+                    if (analyses.isEmpty() && remplacant != null) {
+                        analyses = analysesParEchantillon.getOrDefault(remplacant.getId(), List.of());
+                    }
+                    return versDto(e, noms, analyses, remplace == null ? null : remplace.getReference(),
+                            remplacant == null ? null : remplacant.getReference());
+                })
                 .toList();
 
         return new DetailReceptionDto(resumer(lignes).getFirst(), lignesDto, naturesAttendues(lignes, exigences),
@@ -242,11 +258,20 @@ public class ReceptionService {
             return dernier == null ? 0 : dernier;
         }) - 1;
         List<String> nonConformes = new ArrayList<>();
+        List<String> remplaces = new ArrayList<>();
         Set<Long> techniciens = new HashSet<>();
         int recus = 0;
         for (EchantillonRecuRequest recu : request.echantillons()) {
             numero++;
+            // Nouveau prélèvement : l'analyse avait déjà un échantillon non conforme, conservé dans l'historique.
+            Echantillon remplace = recu.ligneIds().stream()
+                    .map(parId::get)
+                    .map(LigneEssai::getEchantillon)
+                    .filter(e -> e != null && Boolean.FALSE.equals(e.getConformite()))
+                    .findFirst()
+                    .orElse(null);
             Echantillon echantillon = receptionRepository.save(Echantillon.builder()
+                    .remplaceEchantillonId(remplace == null ? null : remplace.getId())
                     .reference(prefixe + String.format(Locale.ROOT, "%03d", numero))
                     .nature(recu.nature().trim())
                     .dateReception(maintenant)
@@ -278,12 +303,23 @@ public class ReceptionService {
             journalAuditService.enregistrer("RECEPTIONNER_ECHANTILLON", "Echantillon", echantillon.getId(),
                     acteur.getEmail(), null,
                     "{\"reference\":\"" + echantillon.getReference() + "\",\"demande\":\"" + demande.getNumero()
-                            + "\",\"conforme\":" + recu.conforme() + ",\"analyses\":\"" + String.join(",", codes) + "\"}",
+                            + "\",\"conforme\":" + recu.conforme() + ",\"analyses\":\"" + String.join(",", codes) + "\""
+                            + (remplace == null ? "" : ",\"remplace\":\"" + remplace.getReference() + "\"") + "}",
                     echantillon.getMotif(), acteur.getLaboratoireId());
+            if (remplace != null) {
+                // Trace sur l'échantillon non conforme : il a été remplacé par un nouveau prélèvement.
+                journalAuditService.enregistrer("REMPLACER_ECHANTILLON_NON_CONFORME", "Echantillon", remplace.getId(),
+                        acteur.getEmail(),
+                        "{\"reference\":\"" + remplace.getReference() + "\",\"conforme\":false}",
+                        "{\"remplacePar\":\"" + echantillon.getReference() + "\",\"demande\":\"" + demande.getNumero()
+                                + "\",\"nouveauConforme\":" + recu.conforme() + "}",
+                        "Nouveau prélèvement après non-conformité : " + remplace.getMotif(), acteur.getLaboratoireId());
+                remplaces.add(remplace.getReference() + " → " + echantillon.getReference());
+            }
         }
         // ECHANTILLONS_RECUS (ou PLANIFIEE) quand toutes les analyses ont un échantillon conforme
         avancementDemande.recalculer(demande, acteur.getEmail(), acteur.getLaboratoireId());
-        prevenir(demande, acteur, recus, nonConformes, techniciens);
+        prevenir(demande, acteur, recus, nonConformes, remplaces, techniciens);
         return detail(demandeId);
     }
 
@@ -347,10 +383,16 @@ public class ReceptionService {
     }
 
     EchantillonRecuDto versDto(Echantillon e, Map<Long, String> noms, List<String> analyses) {
+        return versDto(e, noms, analyses, null, null);
+    }
+
+    EchantillonRecuDto versDto(Echantillon e, Map<Long, String> noms, List<String> analyses,
+                               String remplace, String remplacePar) {
         Demande d = e.getDemande();
         return new EchantillonRecuDto(e.getId(), e.getReference(), e.getNature(), e.getDateReception(),
                 !Boolean.FALSE.equals(e.getConformite()), e.getMotif(), e.getEtatConservationConstate(),
-                noms.get(e.getReceptionneurId()), d == null ? null : d.getId(), d == null ? null : d.getNumero(), analyses);
+                noms.get(e.getReceptionneurId()), d == null ? null : d.getId(), d == null ? null : d.getNumero(), analyses,
+                remplace, remplacePar);
     }
 
     private Map<Long, List<ExigenceEchantillon>> exigencesDes(List<LigneEssai> lignes) {
@@ -404,7 +446,7 @@ public class ReceptionService {
 
     /** Client (e-mail + in-app), techniciens affectés (in-app) et, en cas de non-conformité, responsables. */
     private void prevenir(Demande demande, UtilisateurPrincipal acteur, int recus, List<String> nonConformes,
-                          Set<Long> techniciens) {
+                          List<String> remplaces, Set<Long> techniciens) {
         Long clientId = clientUtilisateur(demande);
         Long laboratoireId = acteur.getLaboratoireId();
         String numero = demande.getNumero();
@@ -413,7 +455,8 @@ public class ReceptionService {
         ApresCommit.executer(() -> {
             String lienClient = "/app/demandes/" + laboratoireId + "/" + demandeId;
             String resume = recus + " échantillon(s) reçu(s) pour la demande " + numero
-                    + (nonConformes.isEmpty() ? "." : ", dont " + nonConformes.size() + " non conforme(s).");
+                    + (nonConformes.isEmpty() ? "." : ", dont " + nonConformes.size() + " non conforme(s).")
+                    + (remplaces.isEmpty() ? "" : " Nouveau prélèvement reçu : " + String.join(", ", remplaces) + ".");
             if (clientId != null) {
                 notifier(List.of(clientId), "ECHANTILLON_RECU", "Échantillons reçus", resume, lienClient);
                 try {

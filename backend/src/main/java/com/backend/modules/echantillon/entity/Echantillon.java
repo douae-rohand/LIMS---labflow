@@ -33,6 +33,10 @@ public class Echantillon {
 
     private Boolean conformite;
 
+    /** Échantillon non conforme que celui-ci remplace (nouveau prélèvement), ou null. */
+    @Column(name = "remplace_echantillon_id")
+    private Long remplaceEchantillonId;
+
     @Column(columnDefinition = "TEXT")
     private String motif;
 
